@@ -421,7 +421,7 @@ function headerHtml() {
   return `
     <header class="site-header">
       <button type="button" class="logo-button" data-go="opportunities">
-        <img src="/assets/51a87.png" alt="United Way Guelph Wellington Dufferin" />
+        <img src="src/assets/51a87.png" alt="United Way Guelph Wellington Dufferin" />
       </button>
       <nav aria-label="Main navigation">${navHtml}</nav>
       ${accountHtml}
@@ -1190,7 +1190,7 @@ function eventPageHtml() {
 function footerHtml() {
   return `
     <footer>
-      <img src="/assets/51a87.png" alt="United Way Guelph Wellington Dufferin" />
+      <img src="src/assets/51a87.png" alt="United Way Guelph Wellington Dufferin" />
       <p>Connecting people and purpose across Guelph, Wellington and Dufferin.</p>
       <button type="button" data-action="footer-auth">${state.signedIn ? "Log out" : "Log in"}</button>
     </footer>
