@@ -26,8 +26,37 @@ import {
   initEventDraft,
   syncEventDraftFromDom,
   getSelectedOpportunity,
+  setUser,
+  clearUser,
 } from '../state.js';
 import { formatDateString, formatTimeString } from '../utils.js';
+import { api } from '../api.js';
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Read all named inputs/textareas from a form into a plain object. */
+function formData(formEl) {
+  const data = {};
+  for (const el of formEl.elements) {
+    if (el.name) data[el.name] = el.value;
+  }
+  formEl.querySelectorAll('textarea[name]').forEach((ta) => {
+    data[ta.name] = ta.value;
+  });
+  return data;
+}
+
+/** Show an inline error message on a form. */
+function showFormError(id, message) {
+  const el = document.getElementById(id);
+  if (el) { el.textContent = message; el.hidden = false; }
+}
+
+// ---------------------------------------------------------------------------
+// Render
+// ---------------------------------------------------------------------------
 
 export function render() {
   const root = document.getElementById("app");
@@ -69,6 +98,10 @@ export function render() {
 }
 
 setRenderCallback(render);
+
+// ---------------------------------------------------------------------------
+// Global click handler
+// ---------------------------------------------------------------------------
 
 document.addEventListener("mousedown", (event) => {
   if (state.menuOpen) {
@@ -213,8 +246,8 @@ document.addEventListener("click", (event) => {
       break;
     case "confirm-logout":
       state.logoutOpen = false;
-      state.signedIn = false;
-      state.role = "volunteer";
+      api.logout().catch(() => {});        // server-side session cleanup
+      clearUser();
       go("opportunities");
       notify("You've been logged out");
       break;
@@ -264,12 +297,15 @@ document.addEventListener("click", (event) => {
       }
       break;
     case "footer-auth":
-      state.signedIn = false;
-      state.role = "volunteer";
+      clearUser();
       go("login");
       break;
   }
 });
+
+// ---------------------------------------------------------------------------
+// Change / keydown / input handlers (unchanged logic)
+// ---------------------------------------------------------------------------
 
 document.addEventListener("change", (event) => {
   const target = event.target;
@@ -316,6 +352,10 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Form submissions — these now call the API for auth-related forms
+// ---------------------------------------------------------------------------
+
 document.addEventListener("submit", (event) => {
   event.preventDefault();
   const formId = event.target.id;
@@ -326,29 +366,61 @@ document.addEventListener("submit", (event) => {
     return;
   }
 
+  // ---- Login ---------------------------------------------------------------
   if (formId === "login-form") {
-    state.signedIn = true;
-    go(state.role === "organization" ? "organization" : "opportunities");
-    notify("Welcome back");
+    const d = formData(event.target);
+    api.login(d.email, d.password)
+      .then((user) => {
+        setUser(user);
+        go(user.role === "organization" ? "organization" : "opportunities");
+        notify("Welcome back");
+      })
+      .catch((err) => showFormError("login-error", err.message));
     return;
   }
 
+  // ---- Volunteer signup ----------------------------------------------------
   if (formId === "signup-volunteer-form") {
-    state.role = "volunteer";
-    state.signedIn = true;
-    go("opportunities");
-    notify("Your volunteer account is ready");
+    const d = formData(event.target);
+    const profile = {
+      firstName: d.firstName,
+      lastName:  d.lastName,
+      location:  d.location,
+      phone:     d.phone,
+      aboutMe:   d.aboutMe,
+    };
+    api.signup(d.email, d.password, "volunteer", profile)
+      .then((user) => {
+        setUser(user);
+        go("opportunities");
+        notify("Your volunteer account is ready");
+      })
+      .catch((err) => showFormError("signup-error", err.message));
     return;
   }
 
+  // ---- Organization signup -------------------------------------------------
   if (formId === "signup-organization-form") {
-    state.role = "organization";
-    state.signedIn = true;
-    go("organization");
-    notify("Your organization account is ready");
+    const d = formData(event.target);
+    const profile = {
+      orgName:      d.orgName,
+      contactFirst: d.contactFirst,
+      contactLast:  d.contactLast,
+      location:     d.location,
+      mission:      d.mission,
+      requirements: d.requirements,
+    };
+    api.signup(d.email, d.password, "organization", profile)
+      .then((user) => {
+        setUser(user);
+        go("organization");
+        notify("Your organization account is ready");
+      })
+      .catch((err) => showFormError("signup-error", err.message));
     return;
   }
 
+  // ---- Application form (unchanged — no API yet) ---------------------------
   if (formId === "application-form") {
     const selected = getSelectedOpportunity();
     const wasApplied = state.applied.includes(selected.id);
@@ -358,12 +430,24 @@ document.addEventListener("submit", (event) => {
     return;
   }
 
+  // ---- Profile update ------------------------------------------------------
   if (formId === "profile-form") {
-    go("profile");
-    notify("Profile updated");
+    const d = formData(event.target);
+    const profile = { ...state.user.profile };
+    for (const [key, val] of Object.entries(d)) {
+      if (key !== "contactEmail") profile[key] = val;
+    }
+    api.updateProfile(profile)
+      .then((user) => {
+        setUser(user);
+        go("profile");
+        notify("Profile updated");
+      })
+      .catch((err) => notify("Error: " + err.message));
     return;
   }
 
+  // ---- Event form (unchanged — no API yet) ---------------------------------
   if (formId === "event-form" && state.eventDraft) {
     syncEventDraftFromDom();
     const d = state.eventDraft;
@@ -414,4 +498,19 @@ document.addEventListener("submit", (event) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Initial render + session restoration
+// ---------------------------------------------------------------------------
+// Render immediately (shows logged-out UI), then check whether the browser
+// already holds a valid session cookie from a previous visit.
+// ---------------------------------------------------------------------------
 render();
+
+api.getMe()
+  .then((user) => {
+    setUser(user);
+    render();
+  })
+  .catch(() => {
+    // No existing session — stay logged out
+  });
