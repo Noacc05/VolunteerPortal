@@ -20,7 +20,7 @@ export function DetailPage() {
   }
 
   const isSaved = state.saved.includes(selected.id);
-  const isOrg = state.signedIn && state.role === "organization";
+  const isRestrictedRole = state.signedIn && ["organization", "admin"].includes(state.role);
   const tagsHtml =
     selected.tags && selected.tags.length
       ? `<div class="tags-container tags-container--large">${selected.tags.map((t) => `<span class="tag-chip tag-chip--large">${escapeHtml(t)}</span>`).join("")}</div>`
@@ -76,10 +76,10 @@ export function DetailPage() {
           <h2>Join this opportunity</h2>
           <p>Your profile details can be included automatically.</p>
           ${
-            isOrg
+            isRestrictedRole
               ? `
             <p class="section-hint" style="margin-bottom: 0.75rem; color: #666;">
-              Signed in as an organization account. Volunteer accounts can apply to this role.
+              Organization and admin accounts cannot apply. Volunteer accounts can apply to this role.
             </p>
           `
               : `<button type="button" class="button button--primary full-width" data-action="apply-now">Apply now</button>`

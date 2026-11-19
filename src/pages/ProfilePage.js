@@ -1,5 +1,6 @@
 import { Field } from '../components/Field.js';
 import { state, getUserDisplayName, getUserInitials } from '../state.js';
+import { escapeHtml } from '../utils.js';
 
 export function ProfilePage() {
   const isOrg = state.role === "organization";
@@ -10,6 +11,7 @@ export function ProfilePage() {
   const initials    = getUserInitials()    || (isOrg ? "O" : "V");
   const email       = state.user?.email    || "";
   const location    = p.location           || "";
+  const avatar = /^data:image\/(png|jpeg|gif|webp);base64,/.test(p.avatar || "") ? `<img src="${escapeHtml(p.avatar)}" alt="${isOrg ? "Organization logo" : "Profile photo"}" />` : escapeHtml(initials);
 
   return `
     <main class="dashboard-page">
@@ -23,11 +25,6 @@ export function ProfilePage() {
               : "Keep your information current so applying is quick and easy."
           }</p>
         </div>
-        ${
-          !isOrg
-            ? `<button type="button" class="button button--secondary" data-action="preview-org">Preview organization view</button>`
-            : ""
-        }
       </div>
       <div class="tabs">
         <button type="button" class="active">Profile</button>
@@ -42,10 +39,9 @@ export function ProfilePage() {
       </div>
       <div class="profile-layout">
         <aside class="profile-summary">
-          <div class="large-avatar">${initials}</div>
+          <div class="large-avatar">${avatar}</div>
           <h2>${displayName}</h2>
           <p>${location || "Location not set"}</p>
-          <button type="button" class="text-link">Change ${isOrg ? "logo" : "profile photo"}</button>
         </aside>
         <form class="profile-form profile-form--embedded" id="profile-form">
           ${
@@ -62,7 +58,7 @@ export function ProfilePage() {
                   <span>Volunteer requirements and constraints</span>
                   <textarea name="requirements">${p.requirements || ""}</textarea>
                 </label>
-                ${Field({ label: "Organization logo", type: "file", wide: true })}
+                ${Field({ label: "Organization logo", name: "avatar", type: "file", wide: true })}
               `
               : `
                 ${Field({ label: "First name", name: "firstName", defaultValue: p.firstName || "" })}
@@ -73,9 +69,11 @@ export function ProfilePage() {
                   <span>About me</span>
                   <textarea name="aboutMe">${p.aboutMe || ""}</textarea>
                 </label>
-                ${Field({ label: "Resume", type: "file", wide: true })}
+                ${Field({ label: "Profile photo", name: "avatar", type: "file", wide: true })}
               `
           }
+          ${Field({ label: "New password (optional)", name: "password", type: "password", placeholder: "At least 8 characters", wide: true })}
+          ${Field({ label: "Confirm new password", name: "confirmPassword", type: "password", placeholder: "Re-enter new password", wide: true })}
           <div class="form-actions">
             <button type="submit" class="button button--primary">Save profile</button>
           </div>

@@ -9,10 +9,13 @@ export function ApplicationsPage() {
 
   const rowsHtml = validAppliedItems
     .map((item) => {
+      const applicationStatus = state.userApplications.find((entry) => entry.opportunityId === item.id)?.status;
+      const statusLabel = applicationStatus === 'approved' ? 'Approved' : applicationStatus === 'denied' ? 'Denied' : 'Submitted';
+      const statusClass = applicationStatus === 'approved' ? 'status--approved' : applicationStatus === 'denied' ? 'status--denied' : '';
       return `
         <article class="application-row">
           <div>
-            <span class="status">Submitted</span>
+            <span class="status ${statusClass}">${statusLabel}</span>
             <h2>${escapeHtml(item.title)}</h2>
             <p>${escapeHtml(item.organization)} · ${escapeHtml(item.location)}</p>
           </div>

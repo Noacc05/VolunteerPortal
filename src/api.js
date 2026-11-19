@@ -23,9 +23,11 @@ async function request(method, url, body) {
 }
 
 export const api = {
+  getOrganizations() { return request('GET', '/api/organizations'); },
+
   // ---- Auth ----------------------------------------------------------------
-  signup(email, password, role, profile) {
-    return request('POST', '/api/auth/signup', { email, password, role, profile });
+  signup(email, password, confirmPassword, role, profile) {
+    return request('POST', '/api/auth/signup', { email, password, confirmPassword, role, profile });
   },
 
   login(email, password) {
@@ -40,9 +42,14 @@ export const api = {
     return request('GET', '/api/auth/me');
   },
 
-  updateProfile(profile) {
-    return request('PUT', '/api/auth/me', { profile });
+  updateProfile(profile, password, confirmPassword) {
+    return request('PUT', '/api/auth/me', { profile, password, confirmPassword });
   },
+
+  getAdminUsers() { return request('GET', '/api/admin/users'); },
+  updateAdminUser(id, email, profile, role) { return request('PUT', `/api/admin/users/${id}`, { email, profile, role }); },
+  deleteAdminUser(id) { return request('DELETE', `/api/admin/users/${id}`); },
+  getAdminOpportunities() { return request('GET', '/api/admin/opportunities'); },
 
   // ---- Opportunities -------------------------------------------------------
   getOpportunities(mine = false) {
@@ -65,16 +72,23 @@ export const api = {
     return request('DELETE', `/api/opportunities/${id}`);
   },
 
+  getOpportunityApplicants(id) {
+    return request('GET', `/api/opportunities/${id}/applications`);
+  },
+
   // ---- User Saved & Applied ------------------------------------------------
   toggleSavedOpportunity(id) {
     return request('POST', `/api/opportunities/${id}/save`);
   },
 
-  applyOpportunity(id) {
-    return request('POST', `/api/opportunities/${id}/apply`);
+  applyOpportunity(id, applicationData) {
+    return request('POST', `/api/opportunities/${id}/apply`, { applicationData });
   },
 
   deleteApplication(id) {
     return request('DELETE', `/api/opportunities/${id}/apply`);
   },
+
+  getMyApplications() { return request('GET', '/api/applications/mine'); },
+  updateApplicationStatus(id, status) { return request('PUT', `/api/applications/${id}/status`, { status }); },
 };

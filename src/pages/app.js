@@ -15,8 +15,10 @@ import {
   ApplicationsPage,
   ProfilePage,
   OrganizationPage,
+  OrganizationsPage,
   EventPage,
   PlaceholderPage,
+  AdminPage,
 } from './index.js';
 import {
   state,
@@ -42,7 +44,7 @@ import { api } from '../api.js';
 function formData(formEl) {
   const data = {};
   for (const el of formEl.elements) {
-    if (el.name) data[el.name] = el.value;
+    if (el.name && el.type !== 'file') data[el.name] = el.value;
   }
   formEl.querySelectorAll('textarea[name]').forEach((ta) => {
     data[ta.name] = ta.value;
@@ -54,6 +56,48 @@ function formData(formEl) {
 function showFormError(id, message) {
   const el = document.getElementById(id);
   if (el) { el.textContent = message; el.hidden = false; }
+}
+
+async function loadAdmin() {
+  const [users, opportunities] = await Promise.all([api.getAdminUsers(), api.getAdminOpportunities()]);
+  state.adminUsers = users;
+  state.adminOpportunities = opportunities;
+  render();
+}
+
+async function loadOrganizationApplications() {
+  if (state.role !== 'organization' || !state.events.length) {
+    state.eventApplicants = {};
+    return;
+  }
+  const rows = await Promise.all(state.events.map(async (item) => [
+    item.id,
+    await api.getOpportunityApplicants(item.id),
+  ]));
+  state.eventApplicants = Object.fromEntries(rows);
+  render();
+}
+
+async function loadVolunteerApplications() {
+  if (state.role !== 'volunteer' || !state.signedIn) {
+    state.userApplications = [];
+    return;
+  }
+  state.userApplications = await api.getMyApplications();
+  render();
+}
+
+function imageFromForm(form, field = 'avatar') {
+  const file = form.elements.namedItem(field)?.files?.[0];
+  if (!file) return Promise.resolve(undefined);
+  if (!file.type.startsWith('image/')) return Promise.reject(new Error('Choose an image file'));
+  if (file.size > 2 * 1024 * 1024) return Promise.reject(new Error('Image must be 2 MB or smaller'));
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read image'));
+    reader.readAsDataURL(file);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -73,7 +117,8 @@ export function render() {
 
   let mainHtml = "";
   if (state.page === "opportunities") mainHtml = OpportunitiesPage();
-  else if (["organizations", "about", "contact"].includes(state.page))
+  else if (state.page === "organizations") mainHtml = OrganizationsPage();
+  else if (["about", "contact"].includes(state.page))
     mainHtml = PlaceholderPage();
   else if (state.page === "detail") mainHtml = DetailPage();
   else if (state.page === "login") mainHtml = LoginPage();
@@ -87,6 +132,7 @@ export function render() {
   else if (state.page === "profile") mainHtml = ProfilePage();
   else if (state.page === "organization") mainHtml = OrganizationPage();
   else if (state.page === "event") mainHtml = EventPage();
+  else if (state.page === "admin") mainHtml = AdminPage();
 
   root.innerHTML = `
     <div class="app-shell">
@@ -131,7 +177,22 @@ document.addEventListener("click", (event) => {
 
   if (target.dataset.nav) {
     state.eventDraft = null;
+    if (target.dataset.nav === 'opportunities') state.organizationFilter = '';
     go(target.dataset.nav);
+    return;
+  }
+
+  if (target.dataset.selectOrganization) {
+    state.organizationFilter = target.dataset.selectOrganization;
+    state.view = 'all';
+    state.searchQuery = '';
+    go('opportunities');
+    return;
+  }
+
+  if (target.hasAttribute('data-clear-organization-filter')) {
+    state.organizationFilter = '';
+    render();
     return;
   }
 
@@ -224,6 +285,7 @@ document.addEventListener("click", (event) => {
         .then((res) => {
           if (res?.applied) {
             state.applied = res.applied;
+            state.userApplications = state.userApplications.filter((entry) => entry.opportunityId !== id);
             render();
           }
         })
@@ -252,6 +314,55 @@ document.addEventListener("click", (event) => {
     return;
   }
 
+  if (target.dataset.adminDeleteUser) {
+    api.deleteAdminUser(Number(target.dataset.adminDeleteUser)).then(() => loadAdmin()).then(() => notify('Account deleted')).catch((err) => notify(err.message));
+    return;
+  }
+  if (target.dataset.adminEditUser) {
+    const id = Number(target.dataset.adminEditUser);
+    state.adminEditingUserId = state.adminEditingUserId === id ? null : id;
+    render();
+    return;
+  }
+  if (target.hasAttribute('data-admin-cancel-edit')) {
+    state.adminEditingUserId = null;
+    render();
+    return;
+  }
+  if (target.dataset.adminDeleteOp) {
+    const id = Number(target.dataset.adminDeleteOp);
+    api.deleteOpportunity(id).then(() => {
+      state.opportunities = state.opportunities.filter((op) => op.id !== id);
+      return loadAdmin();
+    }).then(() => notify('Opportunity deleted')).catch((err) => notify(err.message));
+    return;
+  }
+  if (target.dataset.adminEditOp) {
+    state.selectedId = Number(target.dataset.adminEditOp);
+    initEventDraft(state.selectedId);
+    go('event');
+    return;
+  }
+  if (target.dataset.viewApplicant) {
+    state.reviewApplicationId = Number(target.dataset.viewApplicant);
+    render();
+    return;
+  }
+  if (target.dataset.reviewApplication) {
+    const id = Number(target.dataset.reviewApplication);
+    const opportunityId = Number(target.dataset.opportunityId);
+    const status = target.dataset.reviewStatus;
+    api.updateApplicationStatus(id, status)
+      .then(() => api.getOpportunityApplicants(opportunityId))
+      .then((applicants) => {
+        state.eventApplicants[opportunityId] = applicants;
+        render();
+        notify(status === 'approved' ? 'Application approved' : 'Application denied');
+      })
+      .catch((err) => notify(err.message));
+    return;
+  }
+
   if (target.dataset.toggleDraftTag && state.eventDraft) {
     syncEventDraftFromDom();
     const tag = target.dataset.toggleDraftTag;
@@ -273,7 +384,7 @@ document.addEventListener("click", (event) => {
   switch (target.dataset.action) {
     case "my-profile":
       state.menuOpen = false;
-      go(state.role === "organization" ? "organization" : "profile");
+      go(state.role === "admin" ? "admin" : state.role === "organization" ? "organization" : "profile");
       break;
     case "open-logout":
       state.menuOpen = false;
@@ -305,24 +416,14 @@ document.addEventListener("click", (event) => {
       render();
       break;
     case "apply-now":
-      if (state.signedIn && state.role === "organization") {
-        notify("Organization accounts cannot apply to volunteer opportunities");
+      if (state.signedIn && ["organization", "admin"].includes(state.role)) {
+        notify("Only volunteer accounts can apply to opportunities");
         return;
       }
       go(state.signedIn ? "application" : "login");
       break;
     case "view-saved":
       state.view = "saved";
-      go("opportunities");
-      break;
-    case "preview-org":
-      state.role = "organization";
-      state.signedIn = true;
-      syncEvents();
-      go("organization");
-      break;
-    case "volunteer-view":
-      state.role = "volunteer";
       go("opportunities");
       break;
     case "create-event":
@@ -351,6 +452,19 @@ document.addEventListener("click", (event) => {
 // ---------------------------------------------------------------------------
 // Change / keydown / input handlers
 // ---------------------------------------------------------------------------
+
+document.addEventListener("input", (event) => {
+  const target = event.target;
+  if (!target.matches('[data-admin-search]')) return;
+  const section = target.dataset.adminSearch;
+  const cursor = target.selectionStart;
+  if (section === 'users') state.adminUserQuery = target.value;
+  else state.adminOpportunityQuery = target.value;
+  render();
+  const replacement = document.querySelector(`[data-admin-search="${section}"]`);
+  replacement?.focus();
+  if (cursor !== null) replacement?.setSelectionRange(cursor, cursor);
+});
 
 document.addEventListener("change", (event) => {
   const target = event.target;
@@ -405,8 +519,25 @@ document.addEventListener("submit", (event) => {
   event.preventDefault();
   const formId = event.target.id;
 
+  if (event.target.matches('[data-admin-user-form]')) {
+    const id = Number(event.target.dataset.adminUserForm);
+    const user = state.adminUsers.find((entry) => entry.id === id);
+    if (!user) return;
+    const values = formData(event.target);
+    const profile = { ...user.profile };
+    delete values.email;
+    const role = values.role || user.role;
+    delete values.role;
+    Object.assign(profile, values);
+    api.updateAdminUser(id, event.target.elements.email.value, profile, role)
+      .then(() => { state.adminEditingUserId = null; return loadAdmin(); })
+      .then(() => notify('Account updated'))
+      .catch((err) => notify(err.message));
+    return;
+  }
+
   if (formId === "search-form") {
-    state.searchQuery = document.getElementById("search-input")?.value || "";
+    state.searchQuery = (document.getElementById("search-input")?.value || "").trim();
     render();
     return;
   }
@@ -417,7 +548,10 @@ document.addEventListener("submit", (event) => {
     api.login(d.email, d.password)
       .then((user) => {
         setUser(user);
-        go(user.role === "organization" ? "organization" : "opportunities");
+        if (user.role === 'admin') loadAdmin().catch((err) => notify(err.message));
+        if (user.role === 'organization') loadOrganizationApplications().catch((err) => console.error('Application load error:', err));
+        if (user.role === 'volunteer') loadVolunteerApplications().catch((err) => console.error('Application load error:', err));
+        go(user.role === "organization" ? "organization" : user.role === 'admin' ? 'admin' : "opportunities");
         notify("Welcome back");
       })
       .catch((err) => showFormError("login-error", err.message));
@@ -427,6 +561,7 @@ document.addEventListener("submit", (event) => {
   // ---- Volunteer signup ----------------------------------------------------
   if (formId === "signup-volunteer-form") {
     const d = formData(event.target);
+    if (d.password !== d.confirmPassword) { showFormError('signup-error', 'Passwords do not match'); return; }
     const profile = {
       firstName: d.firstName,
       lastName:  d.lastName,
@@ -434,7 +569,10 @@ document.addEventListener("submit", (event) => {
       phone:     d.phone,
       aboutMe:   d.aboutMe,
     };
-    api.signup(d.email, d.password, "volunteer", profile)
+    imageFromForm(event.target).then((avatar) => {
+      if (avatar) profile.avatar = avatar;
+      return api.signup(d.email, d.password, d.confirmPassword, "volunteer", profile);
+    })
       .then((user) => {
         setUser(user);
         go("opportunities");
@@ -447,6 +585,7 @@ document.addEventListener("submit", (event) => {
   // ---- Organization signup -------------------------------------------------
   if (formId === "signup-organization-form") {
     const d = formData(event.target);
+    if (d.password !== d.confirmPassword) { showFormError('signup-error', 'Passwords do not match'); return; }
     const profile = {
       orgName:      d.orgName,
       contactFirst: d.contactFirst,
@@ -455,9 +594,14 @@ document.addEventListener("submit", (event) => {
       mission:      d.mission,
       requirements: d.requirements,
     };
-    api.signup(d.email, d.password, "organization", profile)
+    imageFromForm(event.target).then((avatar) => {
+      if (avatar) profile.avatar = avatar;
+      return api.signup(d.email, d.password, d.confirmPassword, "organization", profile);
+    })
       .then((user) => {
         setUser(user);
+        api.getOrganizations().then((organizations) => { state.organizations = organizations; }).catch(() => {});
+        loadOrganizationApplications().catch((err) => console.error('Application load error:', err));
         go("organization");
         notify("Your organization account is ready");
       })
@@ -467,8 +611,8 @@ document.addEventListener("submit", (event) => {
 
   // ---- Application form — stores to user's applied data on server ----------
   if (formId === "application-form") {
-    if (state.signedIn && state.role === "organization") {
-      notify("Organization accounts cannot submit applications");
+    if (state.signedIn && ["organization", "admin"].includes(state.role)) {
+      notify("Only volunteer accounts can submit applications");
       return;
     }
     const selected = getSelectedOpportunity();
@@ -479,15 +623,16 @@ document.addEventListener("submit", (event) => {
     }
     const wasApplied = state.applied.includes(selected.id);
     if (!wasApplied) state.applied = [...state.applied, selected.id];
+    const applicationData = formData(event.target);
     go("applications");
     notify(wasApplied ? "Application updated" : "Application sent");
 
     if (state.signedIn) {
-      api.applyOpportunity(selected.id)
+      api.applyOpportunity(selected.id, applicationData)
         .then((res) => {
           if (res?.applied) {
             state.applied = res.applied;
-            render();
+            loadVolunteerApplications().catch((err) => console.error('Application load error:', err));
           }
         })
         .catch((err) => console.error("Apply opportunity error:", err));
@@ -498,11 +643,15 @@ document.addEventListener("submit", (event) => {
   // ---- Profile update ------------------------------------------------------
   if (formId === "profile-form") {
     const d = formData(event.target);
+    if ((d.password || d.confirmPassword) && d.password !== d.confirmPassword) { notify('Passwords do not match'); return; }
     const profile = { ...state.user?.profile };
     for (const [key, val] of Object.entries(d)) {
-      if (key !== "contactEmail") profile[key] = val;
+      if (!['contactEmail', 'password', 'confirmPassword'].includes(key)) profile[key] = val;
     }
-    api.updateProfile(profile)
+    imageFromForm(event.target).then((avatar) => {
+      if (avatar) profile.avatar = avatar;
+      return api.updateProfile(profile, d.password, d.confirmPassword);
+    })
       .then((user) => {
         setUser(user);
         go("profile");
@@ -552,7 +701,8 @@ document.addEventListener("submit", (event) => {
             item.id === updated.id ? updated : item,
           );
           state.eventDraft = null;
-          go("organization");
+          go(state.role === 'admin' ? 'admin' : 'organization');
+          if (state.role === 'admin') loadAdmin().catch((err) => notify(err.message));
           notify("Opportunity updated");
         })
         .catch((err) => {
@@ -566,7 +716,8 @@ document.addEventListener("submit", (event) => {
             item.id === d.id ? localUpdated : item,
           );
           state.eventDraft = null;
-          go("organization");
+          go(state.role === 'admin' ? 'admin' : 'organization');
+          if (state.role === 'admin') loadAdmin().catch((err) => notify(err.message));
           notify("Opportunity updated");
         });
     } else {
@@ -575,7 +726,8 @@ document.addEventListener("submit", (event) => {
           state.opportunities = [created, ...state.opportunities];
           state.events = [created, ...state.events];
           state.eventDraft = null;
-          go("organization");
+          go(state.role === 'admin' ? 'admin' : 'organization');
+          if (state.role === 'admin') loadAdmin().catch((err) => notify(err.message));
           notify("Opportunity published");
         })
         .catch((err) => {
@@ -585,7 +737,8 @@ document.addEventListener("submit", (event) => {
           state.opportunities = [localCreated, ...state.opportunities];
           state.events = [localCreated, ...state.events];
           state.eventDraft = null;
-          go("organization");
+          go(state.role === 'admin' ? 'admin' : 'organization');
+          if (state.role === 'admin') loadAdmin().catch((err) => notify(err.message));
           notify("Opportunity published");
         });
     }
@@ -601,6 +754,9 @@ render();
 api.getMe()
   .then((user) => {
     setUser(user);
+    if (user.role === 'admin') loadAdmin().catch((err) => console.error('Admin data load error:', err));
+    if (user.role === 'organization') loadOrganizationApplications().catch((err) => console.error('Application load error:', err));
+    if (user.role === 'volunteer') loadVolunteerApplications().catch((err) => console.error('Application load error:', err));
     render();
   })
   .catch(() => {
@@ -611,8 +767,16 @@ api.getMe()
 api.getOpportunities()
   .then((items) => {
     setOpportunities(items);
+    if (state.role === 'organization') loadOrganizationApplications().catch((err) => console.error('Application load error:', err));
     render();
   })
   .catch((err) => {
     console.warn("Could not load opportunities from server, fallback to default:", err);
   });
+
+api.getOrganizations()
+  .then((organizations) => {
+    state.organizations = organizations;
+    if (state.page === 'organizations') render();
+  })
+  .catch((err) => console.warn('Could not load organization directory:', err));

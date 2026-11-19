@@ -9,15 +9,19 @@ const express = require('express');
 const session = require('express-session');
 const authRoutes = require('./routes/auth');
 const opportunityRoutes = require('./routes/opportunities');
+const adminRoutes = require('./routes/admin');
+const applicationRoutes = require('./routes/applications');
+const organizationRoutes = require('./routes/organizations');
 
 // Initialize database (creates tables & runs migrations on first run)
 require('./db');
+const User = require('./models/User');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
 // ---- Middleware ------------------------------------------------------------
-app.use(express.json());
+app.use(express.json({ limit: '3mb' }));
 
 app.use(
   session({
@@ -35,8 +39,27 @@ app.use(
 // ---- Routes ----------------------------------------------------------------
 app.use('/api/auth', authRoutes);
 app.use('/api/opportunities', opportunityRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/applications', applicationRoutes);
+app.use('/api/organizations', organizationRoutes);
 
-// ---- Start -----------------------------------------------------------------
-app.listen(PORT, () => {
-  console.log(`API server running → http://localhost:${PORT}`);
+// Ensure a default administrator exists on first startup. Existing accounts
+// are left untouched so a changed password is not reset on every restart.
+async function start() {
+  if (!User.findByEmail('admin@uwguelph.org')) {
+    await User.create({
+      email: 'admin@uwguelph.org',
+      password: 'admin123',
+      role: 'admin',
+    });
+  }
+
+  app.listen(PORT, () => {
+    console.log(`API server running → http://localhost:${PORT}`);
+  });
+}
+
+start().catch((err) => {
+  console.error('Failed to initialize server:', err);
+  process.exit(1);
 });

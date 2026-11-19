@@ -55,6 +55,28 @@ class User {
     return row ? new User(row) : null;
   }
 
+  static findAll() {
+    return db.prepare("SELECT * FROM users WHERE role IN ('volunteer', 'organization') ORDER BY id DESC")
+      .all().map((row) => new User(row));
+  }
+
+  static delete(id) {
+    return db.prepare("DELETE FROM users WHERE id = ? AND role != 'admin'").run(id).changes > 0;
+  }
+
+  static updateAccount(id, { email, profile, role }) {
+    if (email !== undefined) db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, id);
+    if (profile !== undefined) db.prepare('UPDATE users SET profile = ? WHERE id = ?').run(JSON.stringify(profile), id);
+    if (role !== undefined) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
+    return User.findById(id);
+  }
+
+  static async updatePassword(id, password) {
+    const hash = await bcrypt.hash(password, SALT_ROUNDS);
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, id);
+    return User.findById(id);
+  }
+
   // --- Auth -----------------------------------------------------------------
 
   /** Create a new user. Returns the saved User instance. */

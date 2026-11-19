@@ -9,4 +9,12 @@ function requireAuth(req, res, next) {
   next();
 }
 
-module.exports = { requireAuth };
+function requireAdmin(req, res, next) {
+  const User = require('../models/User');
+  const user = req.session?.userId && User.findById(req.session.userId);
+  if (!user) return res.status(401).json({ error: 'Not authenticated' });
+  if (user.role !== 'admin') return res.status(403).json({ error: 'Admin access required' });
+  next();
+}
+
+module.exports = { requireAuth, requireAdmin };

@@ -18,6 +18,8 @@ export const state = {
   locationFilter: "All locations",
   selectedTags: [],
   searchQuery: "",
+  organizationFilter: "",
+  organizations: [],
   saved: [],
   applied: [],
   selectedId: null,
@@ -31,6 +33,14 @@ export const state = {
   })),
   events: [],
   eventDraft: null,
+  adminUsers: [],
+  adminOpportunities: [],
+  adminEditingUserId: null,
+  adminUserQuery: "",
+  adminOpportunityQuery: "",
+  eventApplicants: {},
+  userApplications: [],
+  reviewApplicationId: null,
 };
 
 let renderCallback = () => {};
@@ -63,6 +73,9 @@ export function getAllAvailableTags() {
 
 export function getVisibleOpportunities() {
   let items = state.opportunities;
+  if (state.organizationFilter) {
+    items = items.filter((item) => item.organization.toLowerCase() === state.organizationFilter.toLowerCase());
+  }
   if (state.view === "saved") {
     items = items.filter((item) => state.saved.includes(item.id));
   }
@@ -92,10 +105,13 @@ export function getVisibleOpportunities() {
   if (state.searchQuery.trim()) {
     const q = state.searchQuery.trim().toLowerCase();
     items = items.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.organization.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q),
+      (item) => {
+        const registeredOrg = state.organizations.find((org) =>
+          item.createdBy != null && String(org.id) === String(item.createdBy)
+        )?.name;
+        return [item.title, item.organization, registeredOrg]
+          .some((value) => String(value || '').toLowerCase().includes(q));
+      },
     );
   }
   return items;
@@ -113,7 +129,7 @@ export function initEventDraft(selectedId) {
     organization:
       actualIsEdit
         ? selectedItem.organization
-        : state.user?.profile?.orgName || "Hope House",
+        : state.user?.profile?.orgName || "Organization",
     location:
       actualIsEdit ? selectedItem.location : locationOptions[0],
     age: actualIsEdit ? selectedItem.age : ageOptions[2],
@@ -196,6 +212,7 @@ export function notify(message) {
 /** Full display name for the logged-in user. */
 export function getUserDisplayName() {
   if (!state.user) return "";
+  if (state.user.role === "admin") return "Administrator";
   const p = state.user.profile;
   if (state.user.role === "organization") return p.orgName || "Organization";
   return [p.firstName, p.lastName].filter(Boolean).join(" ") || "Volunteer";
@@ -204,6 +221,7 @@ export function getUserDisplayName() {
 /** Two-letter initials for the avatar bubble. */
 export function getUserInitials() {
   if (!state.user) return "";
+  if (state.user.role === "admin") return "AD";
   const p = state.user.profile;
   if (state.user.role === "organization") {
     return (p.orgName || "O").substring(0, 2).toUpperCase();
@@ -258,5 +276,8 @@ export function clearUser() {
   state.role = "volunteer";
   state.saved = [];
   state.applied = [];
+  state.userApplications = [];
+  state.eventApplicants = {};
+  state.reviewApplicationId = null;
   syncEvents();
 }
