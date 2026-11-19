@@ -15,6 +15,8 @@ export function SignupOrganizationPage() {
         ${Field({ label: "Contact last name", name: "contactLast" })}
         ${Field({ label: "Work email", name: "email", type: "email", placeholder: "alex@organization.ca" })}
         ${Field({ label: "Password", name: "password", type: "password", placeholder: "At least 8 characters" })}
+        ${Field({ label: "Confirm password", name: "confirmPassword", type: "password", placeholder: "Re-enter password" })}
+        ${Field({ label: "Organization logo (optional)", name: "avatar", type: "file", wide: true })}
         ${Field({ label: "Location", name: "location", placeholder: "Street address or service area", wide: true })}
         <label class="field field--wide">
           <span>Mission</span>

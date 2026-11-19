@@ -12,7 +12,9 @@ export function OpportunitiesPage() {
   const allTags = getAllAvailableTags();
   const visible = getVisibleOpportunities();
   const headingText =
-    state.view === "saved"
+    state.organizationFilter
+      ? `${state.organizationFilter} opportunities`
+      : state.view === "saved"
       ? "Saved opportunities"
       : state.view === "applied"
         ? "Your applications"
@@ -36,6 +38,9 @@ export function OpportunitiesPage() {
       </div>
     `
       : "";
+  const organizationBadge = state.organizationFilter
+    ? `<div class="active-filter-chips"><span class="filter-badge">Organization: ${escapeHtml(state.organizationFilter)}<button type="button" aria-label="Clear organization filter" data-clear-organization-filter>×</button></span></div>`
+    : "";
 
   let emptyStateHtml = "";
   if (visible.length === 0) {
@@ -82,7 +87,7 @@ export function OpportunitiesPage() {
     <main>
       <section class="page-hero">
         <p class="eyebrow">Make a difference close to home</p>
-        <h1>Find your next opportunity</h1>
+        <h1>${state.organizationFilter ? `Volunteer with ${escapeHtml(state.organizationFilter)}` : "Find your next opportunity"}</h1>
         <p>Discover meaningful ways to share your time and skills across Guelph, Wellington and Dufferin.</p>
         <form class="search-box" id="search-form">
           ${Icon("search")}
@@ -101,6 +106,7 @@ export function OpportunitiesPage() {
             <span>${visible.length} results</span>
           </div>
           ${activeTagBadges}
+          ${organizationBadge}
           <div class="card-grid">
             ${visible.map(OpportunityCard).join("")}
           </div>

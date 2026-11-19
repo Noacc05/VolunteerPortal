@@ -8,5 +8,7 @@ export { ApplicationPage, applicationPageHtml } from './ApplicationPage.js';
 export { ApplicationsPage, applicationsPageHtml } from './ApplicationsPage.js';
 export { ProfilePage, profilePageHtml } from './ProfilePage.js';
 export { OrganizationPage, organizationPageHtml } from './OrganizationPage.js';
+export { OrganizationsPage } from './OrganizationsPage.js';
 export { EventPage, eventPageHtml } from './EventPage.js';
 export { PlaceholderPage, placeholderPageHtml } from './PlaceholderPage.js';
+export { AdminPage } from './AdminPage.js';

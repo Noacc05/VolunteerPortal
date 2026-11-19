@@ -30,7 +30,7 @@ export function Header() {
           aria-expanded="${state.menuOpen ? "true" : "false"}"
           aria-haspopup="menu"
         >
-          <span class="avatar">${Icon("user", 18)}</span>
+        <span class="avatar">${/^data:image\/(png|jpeg|gif|webp);base64,/.test(state.user?.profile?.avatar || "") ? `<img src="${escapeHtml(state.user.profile.avatar)}" alt="" />` : Icon("user", 18)}</span>
           <span>${escapeHtml(displayName)}</span>
         </button>
         ${

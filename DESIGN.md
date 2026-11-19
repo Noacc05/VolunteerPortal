@@ -25,16 +25,20 @@
    - 4.1 [Authentication & Session Endpoints](#41-authentication--session-endpoints)
    - 4.2 [Opportunity Management Endpoints](#42-opportunity-management-endpoints)
    - 4.3 [Application & Bookmark Endpoints](#43-application--bookmark-endpoints)
+   - 4.4 [Administration Endpoints](#44-administration-endpoints)
 5. [Frontend Architecture & Component Design](#5-frontend-architecture--component-design)
    - 5.1 [Reactive State-Driven Model](#51-reactive-state-driven-model)
    - 5.2 [State Store (`state.js`)](#52-state-store-statejs)
    - 5.3 [Client-Side Routing & View Resolution](#53-client-side-routing--view-resolution)
    - 5.4 [Component Hierarchy](#54-component-hierarchy)
    - 5.5 [Page View Specifications](#55-page-view-specifications)
+   - 5.6 [Administration, Profiles & Application Review](#56-administration-profiles--application-review)
 6. [Key User Workflows & Sequence Diagrams](#6-key-user-workflows--sequence-diagrams)
    - 6.1 [Authentication & Session Restoration Flow](#61-authentication--session-restoration-flow)
    - 6.2 [Opportunity Discovery & Application Flow](#62-opportunity-discovery--application-flow)
    - 6.3 [Organization Opportunity Posting Flow](#63-organization-opportunity-posting-flow)
+   - 6.4 [Volunteer Application Review Flow](#64-volunteer-application-review-flow)
+   - 6.5 [Administrator Management Flow](#65-administrator-management-flow)
 7. [Security, Privacy & Non-Functional Requirements](#7-security-privacy--non-functional-requirements)
    - 7.1 [Authentication & Session Security](#71-authentication--session-security)
    - 7.2 [Input Sanitization & XSS Defense](#72-input-sanitization--xss-defense)
@@ -57,6 +61,7 @@ The portal streamlines the volunteer lifecycle by providing:
 - **For Volunteers:** An intuitive discovery engine with multi-faceted filtering (location, schedule, accessibility, age minimums, cause tags), rapid 1-click bookmarks, and profile-integrated applications.
 - **For Community Organizations:** A dedicated self-service management dashboard to draft, publish, update, and monitor volunteer listings, track requirements, and communicate organizational mission.
 - **For United Way Administrators:** A cohesive regional data framework to monitor community volunteerism trends and promote local initiatives.
+- **For United Way Administrators:** A protected dashboard to search and manage volunteer accounts, organization accounts, and opportunity listings.
 
 ---
 
@@ -89,20 +94,30 @@ graph TD
         AuthMid["Auth Middleware (auth.js)"]
         AuthRoutes["Auth Controller (/api/auth)"]
         OppRoutes["Opportunities Controller (/api/opportunities)"]
+        AdminRoutes["Admin Controller (/api/admin)"]
+        ApplicationRoutes["Application Controller (/api/applications)"]
         UserModel["User Model (User.js)"]
         OppModel["Opportunity Model (Opportunity.js)"]
+        ApplicationModel["Application Model (Application.js)"]
 
         Express --> AuthMid
         AuthMid --> AuthRoutes
         AuthMid --> OppRoutes
+        AuthMid --> AdminRoutes
+        AuthMid --> ApplicationRoutes
         AuthRoutes --> UserModel
         OppRoutes --> OppModel
+        OppRoutes --> ApplicationModel
+        AdminRoutes --> UserModel
+        AdminRoutes --> OppModel
+        ApplicationRoutes --> ApplicationModel
     end
 
     subgraph DataTier ["Data Tier"]
         DB["SQLite Database (data/app.db)"]
         UserModel --> DB
         OppModel --> DB
+        ApplicationModel --> DB
     end
 
     APIClient -->|HTTP / JSON| Vite
@@ -122,8 +137,8 @@ flowchart LR
 ### 2.3 Module Deconstruction
 - **`server/index.js`**: Application server initialization, session middleware configuration, API route mounting, port binding.
 - **`server/db.js`**: SQLite connection lifecycle, schema initialization, automated column migrations, and pragmas (`WAL`, `foreign_keys`).
-- **`server/models/`**: Data access layer implementing domain classes (`User`, `Opportunity`) with static finder, mutator, and password hashing logic.
-- **`server/routes/`**: Route handlers parsing HTTP request payloads, enforcing access policies, and serializing JSON responses.
+- **`server/models/`**: Data access layer implementing `User`, `Opportunity`, and `Application` finders, mutations, password hashing, application storage, and status updates.
+- **`server/routes/`**: Route handlers parsing HTTP request payloads, enforcing access policies, and serializing JSON responses, including admin management and application review.
 - **`src/app.js` & `src/pages/app.js`**: Top-level application bootstrap, global event listeners (event delegation), initial state hydration, and view rendering.
 - **`src/state.js`**: Single source of truth (SSOT) client-side state machine with mutation callbacks and derived data selectors.
 - **`src/api.js`**: Client-side HTTP abstraction using native `fetch` with session credentials.
@@ -174,6 +189,17 @@ erDiagram
         INTEGER created_by FK "References USERS(id)"
         TEXT created_at "ISO-8601 creation timestamp"
     }
+    USERS ||--o{ APPLICATIONS : submits
+    OPPORTUNITIES ||--o{ APPLICATIONS : receives
+    APPLICATIONS {
+        INTEGER id PK "Auto Increment"
+        INTEGER volunteer_id FK "Applicant account"
+        INTEGER opportunity_id FK "Applied-to opportunity"
+        TEXT application_data "JSON submitted answers"
+        TEXT status "submitted | approved | denied"
+        TEXT created_at "Submission timestamp"
+        TEXT updated_at "Last answer or status update"
+    }
 ```
 
 ### 3.3 Database Schema Specifications
@@ -212,6 +238,19 @@ erDiagram
 | `created_by` | `INTEGER` | `FOREIGN KEY REFERENCES users(id) ON DELETE SET NULL` | ID of creator user |
 | `created_at` | `TEXT` | `DEFAULT (datetime('now'))` | Publication timestamp |
 
+#### Table: `applications`
+| Column | Type | Constraints | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `PRIMARY KEY AUTOINCREMENT` | Unique application identifier |
+| `volunteer_id` | `INTEGER` | `NOT NULL`, FK to `users(id)` with cascade delete | Volunteer who submitted the application |
+| `opportunity_id` | `INTEGER` | `NOT NULL`, FK to `opportunities(id)` with cascade delete | Opportunity being applied to |
+| `application_data` | `TEXT` | `NOT NULL DEFAULT '{}'` | JSON with applicant name, contact details, interest, experience, and availability |
+| `status` | `TEXT` | `NOT NULL DEFAULT 'submitted'`, check submitted/approved/denied | Organization decision displayed to the volunteer |
+| `created_at` | `TEXT` | `DEFAULT (datetime('now'))` | Submission timestamp |
+| `updated_at` | `TEXT` | `DEFAULT (datetime('now'))` | Most recent answer or status update |
+
+Each volunteer can have one application per opportunity (`UNIQUE(volunteer_id, opportunity_id)`). Resubmitting updates the saved answers and resets status to `submitted`. A startup migration imports existing `users.applied` IDs into this table with profile-derived answers.
+
 ### 3.4 JSON Semi-Structured Attributes
 To support rapid prototyping without schema migration overhead, polymorphic profile data is stored as JSON text:
 - **Volunteer Profile Shape:**
@@ -246,11 +285,11 @@ All endpoints communicate using standard JSON payloads over HTTP with session co
 
 | Method | Endpoint | Auth Required | Description | Status Codes |
 | :--- | :--- | :---: | :--- | :--- |
-| `POST` | `/api/auth/signup` | No | Creates new user account, stores password hash, starts session | `201 Created`<br>`400 Bad Request`<br>`409 Conflict` |
+| `POST` | `/api/auth/signup` | No | Creates volunteer or organization account after password confirmation, stores password hash, starts session; admin role is not public signup | `201 Created`<br>`400 Bad Request`<br>`409 Conflict` |
 | `POST` | `/api/auth/login` | No | Verifies email/password with bcrypt, binds `userId` to session | `200 OK`<br>`400 Bad Request`<br>`401 Unauthorized` |
 | `POST` | `/api/auth/logout` | No | Destroys session and purges `connect.sid` cookie | `200 OK`<br>`500 Error` |
 | `GET` | `/api/auth/me` | Yes | Retrieves authenticated user record (excluding password hash) | `200 OK`<br>`401 Unauthorized`<br>`404 Not Found` |
-| `PUT` | `/api/auth/me` | Yes | Updates profile fields, saved bookmarks, or applied arrays | `200 OK`<br>`401 Unauthorized`<br>`500 Error` |
+| `PUT` | `/api/auth/me` | Yes | Updates profile fields and optionally changes the password using a matching confirmation | `200 OK`<br>`400 Bad Request`<br>`401 Unauthorized`<br>`500 Error` |
 
 #### Sample Response: `GET /api/auth/me`
 ```json
@@ -286,8 +325,24 @@ All endpoints communicate using standard JSON payloads over HTTP with session co
 | Method | Endpoint | Auth Required | Description | Status Codes |
 | :--- | :--- | :---: | :--- | :--- |
 | `POST` | `/api/opportunities/:id/save` | Yes | Toggles opportunity ID in user's `saved` list | `200 OK`<br>`401 Unauthorized` |
-| `POST` | `/api/opportunities/:id/apply` | Yes | Adds opportunity ID to user's `applied` array | `200 OK`<br>`401 Unauthorized` |
+| `POST` | `/api/opportunities/:id/apply` | Volunteer | Saves submitted answers in `applications` and synchronizes the user's `applied` array | `200 OK`<br>`401 Unauthorized`<br>`403 Forbidden`<br>`404 Not Found` |
 | `DELETE` | `/api/opportunities/:id/apply` | Yes | Removes opportunity ID from user's `applied` list | `200 OK`<br>`401 Unauthorized` |
+
+### 4.4 Administration Endpoints
+
+Admin account and opportunity listing endpoints require a signed-in user with the `admin` role. Signup only permits volunteer or organization roles; admins are provisioned through trusted database access. Organizations can read applications only for their own postings.
+
+| Method | Endpoint | Auth Required | Description | Status Codes |
+| :--- | :--- | :---: | :--- | :--- |
+| `GET` | `/api/admin/users` | Admin | Lists volunteer and organization accounts | `200 OK`<br>`401 Unauthorized`<br>`403 Forbidden` |
+| `PUT` | `/api/admin/users/:id` | Admin | Updates account email and profile fields; can promote a volunteer to admin | `200 OK`<br>`400 Bad Request`<br>`403 Forbidden`<br>`404 Not Found` |
+| `DELETE` | `/api/admin/users/:id` | Admin | Deletes a volunteer or organization account | `200 OK`<br>`403 Forbidden`<br>`404 Not Found` |
+| `GET` | `/api/admin/opportunities` | Admin | Lists all opportunities for the admin dashboard | `200 OK`<br>`401 Unauthorized`<br>`403 Forbidden` |
+| `GET` | `/api/opportunities/:id/applications` | Owner organization or Admin | Lists applicants, saved answers, and status for a posting | `200 OK`<br>`401 Unauthorized`<br>`403 Forbidden`<br>`404 Not Found` |
+| `GET` | `/api/applications/mine` | Volunteer | Lists the volunteer's submitted answers and review statuses | `200 OK`<br>`401 Unauthorized`<br>`403 Forbidden` |
+| `PUT` | `/api/applications/:id/status` | Owner organization or Admin | Sets a submission status to `approved` or `denied` | `200 OK`<br>`400 Bad Request`<br>`403 Forbidden`<br>`404 Not Found` |
+
+The admin dashboard filters loaded accounts and opportunities by a live text query. Account search matches role, email, and profile text; opportunity search matches title, organization, location, and description.
 
 ---
 
@@ -314,12 +369,16 @@ flowchart TD
 ### 5.2 State Store (`state.js`)
 Key state properties:
 - `page`: Active page key (`opportunities`, `detail`, `login`, `role`, `signup-volunteer`, `signup-organization`, `application`, `applications`, `profile`, `organization`, `event`, etc.).
-- `role`: Current user role (`volunteer` or `organization`).
+- `role`: Current user role (`volunteer`, `organization`, or `admin`).
 - `signedIn`: Boolean session status.
 - `user`: Deserialized user object fetched from `/api/auth/me`.
 - `opportunities`: In-memory array of loaded opportunity objects.
 - `saved`: Integer array of opportunity IDs bookmarked by the user.
 - `applied`: Integer array of opportunity IDs applied for by the user.
+- `userApplications`: Current volunteer's submitted records and review statuses.
+- `eventApplicants`: Organization's application records indexed by opportunity ID.
+- `adminUsers`, `adminOpportunities`: Admin dashboard records, filtered by `adminUserQuery` and `adminOpportunityQuery`.
+- `reviewApplicationId`: Application currently open in the organization dashboard.
 - `selectedId`: ID of the currently selected opportunity for detail / edit views.
 - `selectedTags`, `locationFilter`, `age`, `access`, `searchQuery`: Active filter criteria.
 - `eventDraft`: Transient draft object for opportunity creation and editing in `EventPage`.
@@ -332,6 +391,8 @@ Routing is implemented via internal state dispatch without page reloads:
   - `data-view-id="123"`: Select opportunity and navigate to `detail`.
   - `data-save-id="123"`: Quick-save toggle from list card.
   - `data-edit-event="123"`: Populate draft and navigate to `event`.
+  - `data-view-applicant="123"`: Open an application's submitted answers.
+  - `data-review-status="approved|denied"`: Save an organization's decision.
 
 ### 5.4 Component Hierarchy
 
@@ -355,6 +416,8 @@ App Shell (index.html)
 │   ├── ApplicationPage (Multi-field application form with profile autofill)
 │   ├── ApplicationsPage (Volunteer submitted applications dashboard)
 │   ├── OrganizationPage (Organization listings management table)
+│   │   └── Application review panel (submitted answers, approve / deny actions)
+│   ├── AdminPage (searchable volunteer / organization accounts and opportunities)
 │   ├── EventPage (Create / Edit opportunity form with repeating schedule rules)
 │   ├── ProfilePage (Volunteer / Organization profile management)
 │   └── Auth Pages (RolePage, LoginPage, SignupVolunteerPage, SignupOrganizationPage)
@@ -381,14 +444,15 @@ App Shell (index.html)
 - **Capabilities:**
   - Automated autofill from the logged-in volunteer's profile (name, email, phone, location, experience).
   - Custom motivation and availability fields.
-  - Update or withdraw (delete) application functionality.
+  - Saves applicant contact details, interest, experience, and availability into the application record.
+  - Reopens saved answers for editing or withdraws (deletes) an application.
 
 #### `OrganizationPage`
 - **Purpose:** Management hub for community partners.
 - **Capabilities:**
-  - Displays published listings created by the organization.
+  - Displays published listings and a scrollable applicant table for each posting.
+  - Opens a volunteer's submitted answers and allows the organization to approve or deny the application.
   - Direct actions to edit or delete postings.
-  - Quick toggle to preview the portal in volunteer view.
 
 #### `EventPage`
 - **Purpose:** Opportunity publishing and editing interface.
@@ -396,6 +460,14 @@ App Shell (index.html)
   - Full scheduling controls: date pickers, start/end time selectors, recurrence flags, and frequency presets.
   - Category tagging engine: preset selection plus custom tag creation.
   - Bi-directional sync between DOM form elements and `state.eventDraft`.
+
+### 5.6 Administration, Profiles & Application Review
+
+- **AdminPage:** Searches accounts by role, name/profile text, email, and location; searches opportunities by title, organization, location, and description. Results show matching counts and support inline account editing, account deletion, and opportunity editing/deletion.
+- **ProfilePage and signup pages:** Volunteer profile photos and organization logos are image files stored as base64 data URLs in the profile JSON. Signup requires password confirmation. Profile editing supports an optional new password with confirmation.
+- **ApplicationsPage:** Shows each applied opportunity with its current `Submitted`, `Approved`, or `Denied` status.
+- **OrganizationPage:** Loads applicants for each owned posting, displays a bounded scrollable table, and opens a review panel with submitted answers and approve/deny actions.
+- **Preview controls:** Profile and organization dashboard preview-role controls are removed. Navigation and privileges use the authenticated account role.
 
 ---
 
@@ -476,14 +548,63 @@ sequenceDiagram
     Client-->>Org: Shows updated Organization Dashboard with new listing
 ```
 
+### 6.4 Volunteer Application Review Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Vol as Volunteer
+    actor Org as Organization
+    participant Client as Portal SPA
+    participant API as Express API
+    participant DB as SQLite
+
+    Vol->>Client: Completes application answers
+    Client->>API: POST /api/opportunities/:id/apply { applicationData }
+    API->>DB: Save answers and synchronize users.applied
+    Org->>Client: Opens owned posting and selects applicant
+    Client->>API: GET /api/opportunities/:id/applications
+    API->>DB: Load submissions and volunteer profiles
+    Org->>Client: Selects Approve or Deny
+    Client->>API: PUT /api/applications/:id/status
+    API->>DB: Save decision
+    Vol->>Client: Opens Applied-to page
+    Client->>API: GET /api/applications/mine
+    API-->>Client: Application answers and decision status
+```
+
+### 6.5 Administrator Management Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Admin as Administrator
+    participant Client as AdminPage
+    participant API as Express API
+    participant DB as SQLite
+
+    Admin->>Client: Searches accounts or opportunities
+    Client->>Client: Filters records and updates result counts
+    Admin->>Client: Edits account inline or manages an opportunity
+    Client->>API: GET/PUT/DELETE /api/admin/* (session cookie)
+    API->>API: Require authenticated admin role
+    API->>DB: Read or mutate accounts/opportunities
+    DB-->>API: Updated result
+    API-->>Client: JSON response
+    Client->>Client: Refresh dashboard records
+```
+
 ---
 
 ## 7. Security, Privacy & Non-Functional Requirements
 
 ### 7.1 Authentication & Session Security
 - **Password Protection:** Stored using `bcrypt` with 10 salt rounds. Passwords are never returned in JSON responses or written to logs.
+- **Password Confirmation:** Signup requires matching password and confirmation fields. Profile password changes are optional and require matching confirmation.
 - **Session Integrity:** Managed using `express-session` with cryptographic signing (`SESSION_SECRET`). Cookies are configured with `httpOnly: true` to prevent client-side JavaScript access and XSS theft.
-- **Role-Based Authorization:** Endpoints verify role constraints (e.g., volunteers cannot create postings; organizations cannot apply to roles).
+- **Role-Based Authorization:** Admin endpoints verify the authenticated account has the admin role. Public signup cannot create admin accounts; trusted database provisioning assigns that role. Volunteers alone submit applications, and organizations may review only applications for their own postings.
+- **Profile Images:** Volunteer photos and organization logos are limited to 2 MB and stored in profile JSON as image data URLs.
+- **Application Privacy:** Submission details are available only to the applicant, the owning organization, and administrators.
 
 ### 7.2 Input Sanitization & XSS Defense
 - **HTML Entity Encoding:** All user-supplied strings rendered into HTML templates are scrubbed via `escapeHtml(value)` in `src/utils.js`:
@@ -530,10 +651,13 @@ sequenceDiagram
 │   │   └── auth.js        # requireAuth session validator
 │   ├── models/
 │   │   ├── User.js        # User model & authentication logic
-│   │   └── Opportunity.js # Opportunity CRUD data model
+│   │   ├── Opportunity.js # Opportunity CRUD data model
+│   │   └── Application.js # Submitted answers and decision status
 │   └── routes/
 │       ├── auth.js        # Authentication endpoints (/api/auth)
-│       └── opportunities.js# Opportunity endpoints (/api/opportunities)
+│       ├── opportunities.js # Opportunity and owner-scoped applicant endpoints
+│       ├── applications.js  # Volunteer applications and review status
+│       └── admin.js          # Admin-only account and opportunity management
 │
 └── src/
     ├── app.js             # Client entry export
@@ -561,6 +685,7 @@ sequenceDiagram
         ├── ApplicationPage.js       # Volunteer application form view
         ├── ApplicationsPage.js      # Volunteer applied dashboard
         ├── OrganizationPage.js      # Organization dashboard & postings
+        ├── AdminPage.js             # Searchable admin management dashboard
         ├── EventPage.js             # Opportunity editor / creation view
         ├── ProfilePage.js           # User / organization profile view
         ├── LoginPage.js             # Sign in view
@@ -583,9 +708,5 @@ sequenceDiagram
 ---
 
 ## 9. Future Roadmap & Architectural Enhancements
-1. **UnitedWay Admin**
-   - View/edit organizations, opportunities, and profiles
-2. **Relational Applications Table:**
-   - Transition from user JSON arrays (`applied: [1, 2]`) to a dedicated `applications` table (`id`, `user_id`, `opportunity_id`, `status`, `submitted_at`, `notes`) allowing organizations to review applicant profiles and advance status (`Under Review`, `Accepted`, `Declined`).
-3. **Email Notification System:**
+1. **Email Notification System:**
    - Integrate Nodemailer / SendGrid for automated confirmation emails upon application submission and notification to organizations when new volunteers register.

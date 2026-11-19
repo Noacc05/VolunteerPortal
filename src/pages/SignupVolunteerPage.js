@@ -14,6 +14,8 @@ export function SignupVolunteerPage() {
         ${Field({ label: "Last name", name: "lastName" })}
         ${Field({ label: "Email address", name: "email", type: "email", placeholder: "maya@example.com", wide: true })}
         ${Field({ label: "Password", name: "password", type: "password", placeholder: "At least 8 characters", wide: true })}
+        ${Field({ label: "Confirm password", name: "confirmPassword", type: "password", placeholder: "Re-enter your password", wide: true })}
+        ${Field({ label: "Profile photo (optional)", name: "avatar", type: "file", wide: true })}
         ${Field({ label: "Location", name: "location", placeholder: "City or postal code" })}
         ${Field({ label: "Phone number (optional)", name: "phone", placeholder: "(519) 555-0123" })}
         <label class="field field--wide">
