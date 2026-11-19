@@ -1,0 +1,12 @@
+export { OpportunitiesPage, opportunitiesPageHtml } from './OpportunitiesPage.js';
+export { DetailPage, detailPageHtml } from './DetailPage.js';
+export { LoginPage, loginPageHtml } from './LoginPage.js';
+export { RolePage, rolePageHtml } from './RolePage.js';
+export { SignupVolunteerPage, signupVolunteerPageHtml } from './SignupVolunteerPage.js';
+export { SignupOrganizationPage, signupOrganizationPageHtml } from './SignupOrganizationPage.js';
+export { ApplicationPage, applicationPageHtml } from './ApplicationPage.js';
+export { ApplicationsPage, applicationsPageHtml } from './ApplicationsPage.js';
+export { ProfilePage, profilePageHtml } from './ProfilePage.js';
+export { OrganizationPage, organizationPageHtml } from './OrganizationPage.js';
+export { EventPage, eventPageHtml } from './EventPage.js';
+export { PlaceholderPage, placeholderPageHtml } from './PlaceholderPage.js';
