@@ -652,3 +652,11 @@ footer button { border: 0; background: transparent; color: var(--color-brand); f
   .auth-card { padding: 30px 22px; }
   footer { align-items: flex-start; flex-direction: column; }
 }
+
+
+/* --- Form error messages (added by user system scaffold) --- */
+.form-error {
+  color: var(--color-brand, #ee2e24);
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0;
+}

@@ -1,5 +1,5 @@
 import { navItems } from '../data.js';
-import { state } from '../state.js';
+import { state, getUserDisplayName } from '../state.js';
 import { Icon } from './Icon.js';
 import { escapeHtml } from '../utils.js';
 
@@ -18,6 +18,8 @@ export function Header() {
     })
     .join("");
 
+  const displayName = getUserDisplayName() || (state.role === "organization" ? "Organization" : "Volunteer");
+
   const accountHtml = state.signedIn
     ? `
       <div class="account-menu" id="account-menu">
@@ -29,7 +31,7 @@ export function Header() {
           aria-haspopup="menu"
         >
           <span class="avatar">${Icon("user", 18)}</span>
-          <span>${state.role === "organization" ? "Hope House" : "Maya Chen"}</span>
+          <span>${escapeHtml(displayName)}</span>
         </button>
         ${
           state.menuOpen

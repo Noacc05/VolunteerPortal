@@ -11,6 +11,7 @@ export const state = {
   page: "opportunities",
   role: "volunteer",
   signedIn: false,
+  user: null,              // populated from API after login/signup
   view: "all",
   age: "Any age",
   access: false,
@@ -178,4 +179,42 @@ export function notify(message) {
     renderToastOnly("");
   }, 2600);
   renderToastOnly(message);
+}
+
+// ---------------------------------------------------------------------------
+// User helpers — derive display values from state.user
+// ---------------------------------------------------------------------------
+
+/** Full display name for the logged-in user. */
+export function getUserDisplayName() {
+  if (!state.user) return "";
+  const p = state.user.profile;
+  if (state.user.role === "organization") return p.orgName || "Organization";
+  return [p.firstName, p.lastName].filter(Boolean).join(" ") || "Volunteer";
+}
+
+/** Two-letter initials for the avatar bubble. */
+export function getUserInitials() {
+  if (!state.user) return "";
+  const p = state.user.profile;
+  if (state.user.role === "organization") {
+    return (p.orgName || "O").substring(0, 2).toUpperCase();
+  }
+  return (
+    ((p.firstName?.[0] || "") + (p.lastName?.[0] || "")).toUpperCase() || "V"
+  );
+}
+
+/** Set the full user object returned by the API and sync convenience flags. */
+export function setUser(apiUser) {
+  state.user = apiUser;
+  state.signedIn = Boolean(apiUser);
+  state.role = apiUser ? apiUser.role : "volunteer";
+}
+
+/** Clear user state (logout). */
+export function clearUser() {
+  state.user = null;
+  state.signedIn = false;
+  state.role = "volunteer";
 }
