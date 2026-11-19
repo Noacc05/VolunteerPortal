@@ -8,8 +8,9 @@
 const express = require('express');
 const session = require('express-session');
 const authRoutes = require('./routes/auth');
+const opportunityRoutes = require('./routes/opportunities');
 
-// Initialize database (creates tables on first run)
+// Initialize database (creates tables & runs migrations on first run)
 require('./db');
 
 const app = express();
@@ -33,6 +34,7 @@ app.use(
 
 // ---- Routes ----------------------------------------------------------------
 app.use('/api/auth', authRoutes);
+app.use('/api/opportunities', opportunityRoutes);
 
 // ---- Start -----------------------------------------------------------------
 app.listen(PORT, () => {

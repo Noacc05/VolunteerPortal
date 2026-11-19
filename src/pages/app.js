@@ -28,6 +28,8 @@ import {
   getSelectedOpportunity,
   setUser,
   clearUser,
+  setOpportunities,
+  syncEvents,
 } from '../state.js';
 import { formatDateString, formatTimeString } from '../utils.js';
 import { api } from '../api.js';
@@ -151,10 +153,22 @@ document.addEventListener("click", (event) => {
 
   if (target.dataset.saveId) {
     const id = Number(target.dataset.saveId);
-    state.saved = state.saved.includes(id)
+    const wasSaved = state.saved.includes(id);
+    state.saved = wasSaved
       ? state.saved.filter((x) => x !== id)
       : [...state.saved, id];
     render();
+
+    if (state.signedIn) {
+      api.toggleSavedOpportunity(id)
+        .then((res) => {
+          if (res?.saved) {
+            state.saved = res.saved;
+            render();
+          }
+        })
+        .catch((err) => console.error("Toggle save error:", err));
+    }
     return;
   }
 
@@ -166,6 +180,17 @@ document.addEventListener("click", (event) => {
       : [...state.saved, id];
     render();
     notify(wasSaved ? "Removed from saved opportunities" : "Opportunity saved");
+
+    if (state.signedIn) {
+      api.toggleSavedOpportunity(id)
+        .then((res) => {
+          if (res?.saved) {
+            state.saved = res.saved;
+            render();
+          }
+        })
+        .catch((err) => console.error("Toggle save detail error:", err));
+    }
     return;
   }
 
@@ -193,6 +218,17 @@ document.addEventListener("click", (event) => {
     state.applied = state.applied.filter((x) => x !== id);
     go("applications");
     notify("Application deleted");
+
+    if (state.signedIn) {
+      api.deleteApplication(id)
+        .then((res) => {
+          if (res?.applied) {
+            state.applied = res.applied;
+            render();
+          }
+        })
+        .catch((err) => console.error("Delete application error:", err));
+    }
     return;
   }
 
@@ -209,6 +245,10 @@ document.addEventListener("click", (event) => {
     state.opportunities = state.opportunities.filter((op) => op.id !== id);
     render();
     notify("Posting deleted");
+
+    if (state.signedIn) {
+      api.deleteOpportunity(id).catch((err) => console.error("Delete opportunity error:", err));
+    }
     return;
   }
 
@@ -265,6 +305,10 @@ document.addEventListener("click", (event) => {
       render();
       break;
     case "apply-now":
+      if (state.signedIn && state.role === "organization") {
+        notify("Organization accounts cannot apply to volunteer opportunities");
+        return;
+      }
       go(state.signedIn ? "application" : "login");
       break;
     case "view-saved":
@@ -274,6 +318,7 @@ document.addEventListener("click", (event) => {
     case "preview-org":
       state.role = "organization";
       state.signedIn = true;
+      syncEvents();
       go("organization");
       break;
     case "volunteer-view":
@@ -304,7 +349,7 @@ document.addEventListener("click", (event) => {
 });
 
 // ---------------------------------------------------------------------------
-// Change / keydown / input handlers (unchanged logic)
+// Change / keydown / input handlers
 // ---------------------------------------------------------------------------
 
 document.addEventListener("change", (event) => {
@@ -353,7 +398,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 // ---------------------------------------------------------------------------
-// Form submissions — these now call the API for auth-related forms
+// Form submissions — auth, applications, opportunities
 // ---------------------------------------------------------------------------
 
 document.addEventListener("submit", (event) => {
@@ -420,20 +465,40 @@ document.addEventListener("submit", (event) => {
     return;
   }
 
-  // ---- Application form (unchanged — no API yet) ---------------------------
+  // ---- Application form — stores to user's applied data on server ----------
   if (formId === "application-form") {
+    if (state.signedIn && state.role === "organization") {
+      notify("Organization accounts cannot submit applications");
+      return;
+    }
     const selected = getSelectedOpportunity();
+    if (!selected) {
+      notify("Please select an opportunity first");
+      go("opportunities");
+      return;
+    }
     const wasApplied = state.applied.includes(selected.id);
     if (!wasApplied) state.applied = [...state.applied, selected.id];
     go("applications");
     notify(wasApplied ? "Application updated" : "Application sent");
+
+    if (state.signedIn) {
+      api.applyOpportunity(selected.id)
+        .then((res) => {
+          if (res?.applied) {
+            state.applied = res.applied;
+            render();
+          }
+        })
+        .catch((err) => console.error("Apply opportunity error:", err));
+    }
     return;
   }
 
   // ---- Profile update ------------------------------------------------------
   if (formId === "profile-form") {
     const d = formData(event.target);
-    const profile = { ...state.user.profile };
+    const profile = { ...state.user?.profile };
     for (const [key, val] of Object.entries(d)) {
       if (key !== "contactEmail") profile[key] = val;
     }
@@ -447,7 +512,7 @@ document.addEventListener("submit", (event) => {
     return;
   }
 
-  // ---- Event form (unchanged — no API yet) ---------------------------------
+  // ---- Event form — post or update opportunity to server -------------------
   if (formId === "event-form" && state.eventDraft) {
     syncEventDraftFromDom();
     const d = state.eventDraft;
@@ -457,11 +522,10 @@ document.addEventListener("submit", (event) => {
       : `${formatDateString(d.date)} · ${timeRange}`;
 
     const payload = {
-      id: d.id || Date.now(),
       title:
         d.title.trim() ||
         (d.isEdit ? "Untitled Opportunity" : "New Community Opportunity"),
-      organization: d.organization,
+      organization: d.organization || state.user?.profile?.orgName || "Organization",
       location: d.location,
       age: d.age,
       accessibility: d.accessibility,
@@ -474,38 +538,66 @@ document.addEventListener("submit", (event) => {
       date: d.date,
       startTime: d.startTime,
       endTime: d.endTime,
-      isRepeating: d.isRepeating,
-      repeatFrequency: d.isRepeating ? d.repeatFrequency : undefined,
+      isRepeating: Boolean(d.isRepeating),
+      repeatFrequency: d.isRepeating ? d.repeatFrequency : null,
     };
 
-    if (d.id) {
-      state.opportunities = state.opportunities.map((item) =>
-        item.id === payload.id ? payload : item,
-      );
-      state.events = state.events.map((item) =>
-        item.id === payload.id ? payload : item,
-      );
-      state.eventDraft = null;
-      go("organization");
-      notify("Opportunity updated");
+    if (d.isEdit && d.id) {
+      api.updateOpportunity(d.id, payload)
+        .then((updated) => {
+          state.opportunities = state.opportunities.map((item) =>
+            item.id === updated.id ? updated : item,
+          );
+          state.events = state.events.map((item) =>
+            item.id === updated.id ? updated : item,
+          );
+          state.eventDraft = null;
+          go("organization");
+          notify("Opportunity updated");
+        })
+        .catch((err) => {
+          console.error("Update opportunity API error:", err);
+          // Fallback update to local state
+          const localUpdated = { ...payload, id: d.id };
+          state.opportunities = state.opportunities.map((item) =>
+            item.id === d.id ? localUpdated : item,
+          );
+          state.events = state.events.map((item) =>
+            item.id === d.id ? localUpdated : item,
+          );
+          state.eventDraft = null;
+          go("organization");
+          notify("Opportunity updated");
+        });
     } else {
-      state.opportunities = [payload, ...state.opportunities];
-      state.events = [payload, ...state.events];
-      state.eventDraft = null;
-      go("organization");
-      notify("Opportunity published");
+      api.createOpportunity(payload)
+        .then((created) => {
+          state.opportunities = [created, ...state.opportunities];
+          state.events = [created, ...state.events];
+          state.eventDraft = null;
+          go("organization");
+          notify("Opportunity published");
+        })
+        .catch((err) => {
+          console.error("Create opportunity API error:", err);
+          // Fallback create in local state
+          const localCreated = { ...payload, id: Date.now() };
+          state.opportunities = [localCreated, ...state.opportunities];
+          state.events = [localCreated, ...state.events];
+          state.eventDraft = null;
+          go("organization");
+          notify("Opportunity published");
+        });
     }
   }
 });
 
 // ---------------------------------------------------------------------------
-// Initial render + session restoration
-// ---------------------------------------------------------------------------
-// Render immediately (shows logged-out UI), then check whether the browser
-// already holds a valid session cookie from a previous visit.
+// Initial render + session restoration & data loading
 // ---------------------------------------------------------------------------
 render();
 
+// Check whether the browser already holds a valid session cookie
 api.getMe()
   .then((user) => {
     setUser(user);
@@ -513,4 +605,14 @@ api.getMe()
   })
   .catch(() => {
     // No existing session — stay logged out
+  });
+
+// Load live opportunities from SQLite database
+api.getOpportunities()
+  .then((items) => {
+    setOpportunities(items);
+    render();
+  })
+  .catch((err) => {
+    console.warn("Could not load opportunities from server, fallback to default:", err);
   });

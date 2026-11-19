@@ -23,6 +23,7 @@ async function request(method, url, body) {
 }
 
 export const api = {
+  // ---- Auth ----------------------------------------------------------------
   signup(email, password, role, profile) {
     return request('POST', '/api/auth/signup', { email, password, role, profile });
   },
@@ -41,5 +42,39 @@ export const api = {
 
   updateProfile(profile) {
     return request('PUT', '/api/auth/me', { profile });
+  },
+
+  // ---- Opportunities -------------------------------------------------------
+  getOpportunities(mine = false) {
+    return request('GET', mine ? '/api/opportunities?mine=true' : '/api/opportunities');
+  },
+
+  getOpportunity(id) {
+    return request('GET', `/api/opportunities/${id}`);
+  },
+
+  createOpportunity(payload) {
+    return request('POST', '/api/opportunities', payload);
+  },
+
+  updateOpportunity(id, payload) {
+    return request('PUT', `/api/opportunities/${id}`, payload);
+  },
+
+  deleteOpportunity(id) {
+    return request('DELETE', `/api/opportunities/${id}`);
+  },
+
+  // ---- User Saved & Applied ------------------------------------------------
+  toggleSavedOpportunity(id) {
+    return request('POST', `/api/opportunities/${id}/save`);
+  },
+
+  applyOpportunity(id) {
+    return request('POST', `/api/opportunities/${id}/apply`);
+  },
+
+  deleteApplication(id) {
+    return request('DELETE', `/api/opportunities/${id}/apply`);
   },
 };
