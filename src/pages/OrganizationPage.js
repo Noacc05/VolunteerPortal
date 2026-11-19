@@ -3,6 +3,7 @@ import { state } from '../state.js';
 import { escapeHtml } from '../utils.js';
 
 export function OrganizationPage() {
+  const orgTitle = state.user?.profile?.orgName || "Organization";
   const rowsHtml = state.events
     .map((item) => {
       const tagsHtml =
@@ -35,7 +36,7 @@ export function OrganizationPage() {
       <div class="dashboard-heading">
         <div>
           <p class="eyebrow">Organization dashboard</p>
-          <h1>Welcome, Hope House</h1>
+          <h1>Welcome, ${escapeHtml(orgTitle)}</h1>
           <p>Create and manage opportunities for your volunteer community.</p>
         </div>
         <button type="button" class="button button--primary" data-action="create-event">
@@ -53,7 +54,10 @@ export function OrganizationPage() {
           `
           <div class="empty-state">
             <h3>No active postings</h3>
-            <p>Create an opportunity to begin finding volunteers.</p>
+            <p>Create an opportunity to begin finding volunteers for your cause.</p>
+            <button type="button" class="button button--primary" data-action="create-event" style="margin-top: 1rem;">
+              ${Icon("plus", 18)} Create your first opportunity
+            </button>
           </div>
         `
         }

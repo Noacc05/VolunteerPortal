@@ -18,15 +18,18 @@ export const state = {
   locationFilter: "All locations",
   selectedTags: [],
   searchQuery: "",
-  saved: [1],
-  applied: [2],
-  selectedId: 1,
+  saved: [],
+  applied: [],
+  selectedId: null,
   toast: "",
   toastTimer: null,
   logoutOpen: false,
   menuOpen: false,
-  opportunities: initialOpportunities.map((op) => ({ ...op, tags: [...op.tags] })),
-  events: [{ ...initialOpportunities[1], tags: [...initialOpportunities[1].tags] }],
+  opportunities: (initialOpportunities || []).map((op) => ({
+    ...op,
+    tags: Array.isArray(op.tags) ? [...op.tags] : [],
+  })),
+  events: [],
   eventDraft: null,
 };
 
@@ -44,7 +47,8 @@ export function getSelectedOpportunity() {
   return (
     state.opportunities.find((item) => item.id === state.selectedId) ||
     state.events.find((item) => item.id === state.selectedId) ||
-    state.opportunities[0]
+    state.opportunities[0] ||
+    null
   );
 }
 
@@ -100,38 +104,42 @@ export function getVisibleOpportunities() {
 export function initEventDraft(selectedId) {
   const isEdit = Boolean(selectedId);
   const selectedItem = isEdit ? getSelectedOpportunity() : null;
+  const actualIsEdit = Boolean(isEdit && selectedItem);
+
   state.eventDraft = {
-    isEdit,
-    id: isEdit && selectedItem ? selectedItem.id : undefined,
-    title: isEdit && selectedItem ? selectedItem.title : "",
+    isEdit: actualIsEdit,
+    id: actualIsEdit ? selectedItem.id : undefined,
+    title: actualIsEdit ? selectedItem.title : "",
     organization:
-      isEdit && selectedItem ? selectedItem.organization : "Hope House",
+      actualIsEdit
+        ? selectedItem.organization
+        : state.user?.profile?.orgName || "Hope House",
     location:
-      isEdit && selectedItem ? selectedItem.location : locationOptions[0],
-    age: isEdit && selectedItem ? selectedItem.age : ageOptions[2],
+      actualIsEdit ? selectedItem.location : locationOptions[0],
+    age: actualIsEdit ? selectedItem.age : ageOptions[2],
     accessibility:
-      isEdit && selectedItem
+      actualIsEdit
         ? selectedItem.accessibility
         : accessibilityOptions[0],
-    description: isEdit && selectedItem ? selectedItem.description : "",
+    description: actualIsEdit ? selectedItem.description : "",
     requirements:
-      isEdit && selectedItem
-        ? "Dependable, team-oriented, comfortable working with people."
+      actualIsEdit
+        ? selectedItem.requirements || "Dependable, team-oriented, comfortable working with people."
         : "",
-    date: isEdit && selectedItem?.date ? selectedItem.date : "2025-06-21",
+    date: actualIsEdit && selectedItem?.date ? selectedItem.date : "2025-06-21",
     startTime:
-      isEdit && selectedItem?.startTime ? selectedItem.startTime : "09:00",
-    endTime: isEdit && selectedItem?.endTime ? selectedItem.endTime : "13:00",
+      actualIsEdit && selectedItem?.startTime ? selectedItem.startTime : "09:00",
+    endTime: actualIsEdit && selectedItem?.endTime ? selectedItem.endTime : "13:00",
     isRepeating:
-      isEdit && selectedItem?.isRepeating !== undefined
+      actualIsEdit && selectedItem?.isRepeating !== undefined
         ? selectedItem.isRepeating
         : false,
     repeatFrequency:
-      isEdit && selectedItem?.repeatFrequency
+      actualIsEdit && selectedItem?.repeatFrequency
         ? selectedItem.repeatFrequency
         : "Weekly",
     tags:
-      isEdit && selectedItem?.tags
+      actualIsEdit && selectedItem?.tags
         ? [...selectedItem.tags]
         : ["Community"],
     customTagInput: "",
@@ -205,11 +213,42 @@ export function getUserInitials() {
   );
 }
 
+/** Sync events list for organizations based on loaded opportunities. */
+export function syncEvents() {
+  if (state.role === "organization" && state.user) {
+    const orgName = (state.user.profile?.orgName || "").toLowerCase();
+    state.events = state.opportunities.filter(
+      (op) =>
+        (op.createdBy && op.createdBy === state.user.id) ||
+        (orgName && op.organization && op.organization.toLowerCase() === orgName)
+    );
+  }
+}
+
+/** Set loaded opportunities from server and refresh events. */
+export function setOpportunities(ops) {
+  if (Array.isArray(ops)) {
+    state.opportunities = ops.map((op) => ({
+      ...op,
+      tags: Array.isArray(op.tags) ? [...op.tags] : [],
+    }));
+  }
+  if (!getSelectedOpportunity() && state.opportunities.length > 0) {
+    state.selectedId = state.opportunities[0].id;
+  }
+  syncEvents();
+}
+
 /** Set the full user object returned by the API and sync convenience flags. */
 export function setUser(apiUser) {
   state.user = apiUser;
   state.signedIn = Boolean(apiUser);
   state.role = apiUser ? apiUser.role : "volunteer";
+  if (apiUser) {
+    if (Array.isArray(apiUser.saved)) state.saved = [...apiUser.saved];
+    if (Array.isArray(apiUser.applied)) state.applied = [...apiUser.applied];
+  }
+  syncEvents();
 }
 
 /** Clear user state (logout). */
@@ -217,4 +256,7 @@ export function clearUser() {
   state.user = null;
   state.signedIn = false;
   state.role = "volunteer";
+  state.saved = [];
+  state.applied = [];
+  syncEvents();
 }

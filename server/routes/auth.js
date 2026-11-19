@@ -16,8 +16,8 @@ router.post('/signup', async (req, res) => {
     if (!email || !password || !role) {
       return res.status(400).json({ error: 'Email, password, and role are required' });
     }
-    if (!['volunteer', 'organization'].includes(role)) {
-      return res.status(400).json({ error: 'Role must be "volunteer" or "organization"' });
+    if (!['volunteer', 'organization', 'admin'].includes(role)) {
+      return res.status(400).json({ error: 'Role must be "volunteer", "organization", or "admin"' });
     }
     if (password.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters' });
@@ -74,15 +74,27 @@ router.get('/me', requireAuth, (req, res) => {
   res.json(user.toJSON());
 });
 
-// ---- PUT /api/auth/me — update profile ------------------------------------
+// ---- PUT /api/auth/me — update profile, saved, applied --------------------
 router.put('/me', requireAuth, (req, res) => {
-  const { profile } = req.body;
-  if (!profile || typeof profile !== 'object') {
-    return res.status(400).json({ error: 'Profile object is required' });
+  try {
+    const { profile, saved, applied } = req.body;
+    let user = User.findById(req.session.userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    if (profile && typeof profile === 'object') {
+      user = User.updateProfile(req.session.userId, profile);
+    }
+    if (Array.isArray(saved)) {
+      user = User.updateSaved(req.session.userId, saved);
+    }
+    if (Array.isArray(applied)) {
+      user = User.updateApplied(req.session.userId, applied);
+    }
+    res.json(user.toJSON());
+  } catch (err) {
+    console.error('Update user error:', err);
+    res.status(500).json({ error: 'Failed to update user' });
   }
-  const user = User.updateProfile(req.session.userId, profile);
-  if (!user) return res.status(404).json({ error: 'User not found' });
-  res.json(user.toJSON());
 });
 
 module.exports = router;
