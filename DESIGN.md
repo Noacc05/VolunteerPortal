@@ -583,12 +583,9 @@ sequenceDiagram
 ---
 
 ## 9. Future Roadmap & Architectural Enhancements
-
-1. **Relational Applications Table:**
+1. **UnitedWay Admin**
+   - View/edit organizations, opportunities, and profiles
+2. **Relational Applications Table:**
    - Transition from user JSON arrays (`applied: [1, 2]`) to a dedicated `applications` table (`id`, `user_id`, `opportunity_id`, `status`, `submitted_at`, `notes`) allowing organizations to review applicant profiles and advance status (`Under Review`, `Accepted`, `Declined`).
-2. **Email Notification System:**
+3. **Email Notification System:**
    - Integrate Nodemailer / SendGrid for automated confirmation emails upon application submission and notification to organizations when new volunteers register.
-3. **Persistent Session Store:**
-   - Migrate session storage from default memory storage to `connect-sqlite3` or Redis to ensure sessions survive server process restarts in production.
-4. **Geolocation Distance Search:**
-   - Add coordinate-based spatial queries to calculate real distance between volunteer addresses and opportunity venues.
