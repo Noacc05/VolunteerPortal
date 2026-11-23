@@ -356,6 +356,7 @@ document.addEventListener("click", (event) => {
       .then(() => api.getOpportunityApplicants(opportunityId))
       .then((applicants) => {
         state.eventApplicants[opportunityId] = applicants;
+        state.reviewApplicationId = null;
         render();
         notify(status === 'approved' ? 'Application approved' : 'Application denied');
       })
