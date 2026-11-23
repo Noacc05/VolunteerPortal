@@ -46,6 +46,11 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
+    const existingUser = User.findByEmail(email);
+    if (!existingUser) {
+      return res.status(404).json({ error: 'This account does not exist. Try again or sign up.' });
+    }
+
     const user = await User.authenticate(email, password);
     if (!user) {
       return res.status(401).json({ error: 'Invalid email or password' });
