@@ -137,6 +137,10 @@ img {
 }
 .account-dropdown button:last-child { border-bottom: 0; }
 .account-dropdown button:hover { background: #fff4f3; color: var(--color-brand); }
+.account-dropdown button.account-dropdown__subsection {
+  padding-left: 32px;
+  font-weight: 600;
+}
 
 .avatar {
   display: grid;

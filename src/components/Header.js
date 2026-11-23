@@ -38,6 +38,14 @@ export function Header() {
             ? `
           <div class="account-dropdown" role="menu">
             <button type="button" role="menuitem" data-action="my-profile">My Profile</button>
+            ${
+              state.role === "volunteer"
+                ? `
+                  <button type="button" role="menuitem" class="account-dropdown__subsection" data-action="view-applications">Applications</button>
+                  <button type="button" role="menuitem" class="account-dropdown__subsection" data-action="view-saved">Saved</button>
+                `
+                : ""
+            }
             <button type="button" role="menuitem" data-action="open-logout">Log Out</button>
           </div>
         `

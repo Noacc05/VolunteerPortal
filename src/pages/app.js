@@ -423,8 +423,15 @@ document.addEventListener("click", (event) => {
       go(state.signedIn ? "application" : "login");
       break;
     case "view-saved":
+      state.menuOpen = false;
       state.view = "saved";
+      state.organizationFilter = "";
       go("opportunities");
+      break;
+    case "view-applications":
+      state.menuOpen = false;
+      state.view = "applied";
+      go("applications");
       break;
     case "create-event":
       state.selectedId = 0;

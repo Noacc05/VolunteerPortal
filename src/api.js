@@ -14,7 +14,13 @@ async function request(method, url, body) {
   if (body !== undefined) opts.body = JSON.stringify(body);
 
   const res = await fetch(url, opts);
-  const data = await res.json();
+  const text = await res.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`Server returned an invalid response (${res.status})`);
+  }
 
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);

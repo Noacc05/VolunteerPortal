@@ -1,33 +1,54 @@
 // ---------------------------------------------------------------------------
 // User model
 // ---------------------------------------------------------------------------
-// Wraps the `users` table. Passwords are hashed with bcrypt and never stored
-// or returned in plaintext. The `profile` column holds a JSON blob whose
-// shape depends on the user's role:
-//
-//   volunteer    → { firstName, lastName, location, phone, aboutMe }
-//   organization → { orgName, contactFirst, contactLast, location, mission,
-//                     requirements }
-//
-// `saved` and `applied` store JSON arrays of opportunity IDs associated with
-// the user account.
+// Accounts are persisted in data/users.json. Passwords are stored as bcrypt
+// hashes and are never returned to the client or written as plaintext.
 // ---------------------------------------------------------------------------
 
-const db = require('../db');
 const bcrypt = require('bcrypt');
+const fs = require('fs');
+const path = require('path');
 
 const SALT_ROUNDS = 10;
+const dataDir = path.join(__dirname, '..', '..', 'data');
+const usersFile = path.join(dataDir, 'users.json');
+
+if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+if (!fs.existsSync(usersFile)) fs.writeFileSync(usersFile, '[]\n', 'utf8');
+
+function readUsers() {
+  try {
+    const text = fs.readFileSync(usersFile, 'utf8').replace(/^\uFEFF/, '');
+    const value = JSON.parse(text);
+    return Array.isArray(value) ? value : [];
+  } catch (err) {
+    if (err instanceof SyntaxError) {
+      throw new Error('The account data file is invalid');
+    }
+    throw err;
+  }
+}
+
+function writeUsers(users) {
+  const tempFile = `${usersFile}.tmp`;
+  fs.writeFileSync(tempFile, `${JSON.stringify(users, null, 2)}\n`, 'utf8');
+  fs.renameSync(tempFile, usersFile);
+}
+
+function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
 
 class User {
-  /** Construct from a raw database row (internal use). */
-  constructor(row) {
-    this.id        = row.id;
-    this.email     = row.email;
-    this.role      = row.role;
-    this.profile   = typeof row.profile === 'string' ? JSON.parse(row.profile || '{}') : (row.profile || {});
-    this.saved     = typeof row.saved === 'string' ? JSON.parse(row.saved || '[]') : (row.saved || []);
-    this.applied   = typeof row.applied === 'string' ? JSON.parse(row.applied || '[]') : (row.applied || []);
-    this.createdAt = row.created_at;
+  /** Construct from a stored account record (internal use). */
+  constructor(record) {
+    this.id        = record.id;
+    this.email     = record.email;
+    this.role      = record.role;
+    this.profile   = record.profile || {};
+    this.saved     = record.saved || [];
+    this.applied   = record.applied || [];
+    this.createdAt = record.createdAt;
   }
 
   /** Safe representation sent to the client (no password hash). */
@@ -46,34 +67,52 @@ class User {
   // --- Finders --------------------------------------------------------------
 
   static findById(id) {
-    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
-    return row ? new User(row) : null;
+    const numericId = Number(id);
+    const record = readUsers().find((user) => Number(user.id) === numericId);
+    return record ? new User(record) : null;
   }
 
   static findByEmail(email) {
-    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    return row ? new User(row) : null;
+    const normalized = normalizeEmail(email);
+    const record = readUsers().find((user) => normalizeEmail(user.email) === normalized);
+    return record ? new User(record) : null;
   }
 
   static findAll() {
-    return db.prepare("SELECT * FROM users WHERE role IN ('volunteer', 'organization') ORDER BY id DESC")
-      .all().map((row) => new User(row));
+    return readUsers()
+      .filter((user) => ['volunteer', 'organization'].includes(user.role))
+      .sort((a, b) => Number(b.id) - Number(a.id))
+      .map((record) => new User(record));
   }
 
   static delete(id) {
-    return db.prepare("DELETE FROM users WHERE id = ? AND role != 'admin'").run(id).changes > 0;
+    const numericId = Number(id);
+    const users = readUsers();
+    const record = users.find((user) => Number(user.id) === numericId);
+    if (!record || record.role === 'admin') return false;
+    writeUsers(users.filter((user) => Number(user.id) !== numericId));
+    return true;
   }
 
   static updateAccount(id, { email, profile, role }) {
-    if (email !== undefined) db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, id);
-    if (profile !== undefined) db.prepare('UPDATE users SET profile = ? WHERE id = ?').run(JSON.stringify(profile), id);
-    if (role !== undefined) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
+    const users = readUsers();
+    const numericId = Number(id);
+    const record = users.find((user) => Number(user.id) === numericId);
+    if (!record) return null;
+    if (email !== undefined) record.email = normalizeEmail(email);
+    if (profile !== undefined) record.profile = profile;
+    if (role !== undefined) record.role = role;
+    writeUsers(users);
     return User.findById(id);
   }
 
   static async updatePassword(id, password) {
     const hash = await bcrypt.hash(password, SALT_ROUNDS);
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, id);
+    const users = readUsers();
+    const record = users.find((user) => Number(user.id) === Number(id));
+    if (!record) return null;
+    record.passwordHash = hash;
+    writeUsers(users);
     return User.findById(id);
   }
 
@@ -82,33 +121,49 @@ class User {
   /** Create a new user. Returns the saved User instance. */
   static async create({ email, password, role, profile = {} }) {
     const hash = await bcrypt.hash(password, SALT_ROUNDS);
-    const stmt = db.prepare(
-      'INSERT INTO users (email, password_hash, role, profile, saved, applied) VALUES (?, ?, ?, ?, ?, ?)'
-    );
-    const info = stmt.run(email, hash, role, JSON.stringify(profile), '[]', '[]');
-    return User.findById(info.lastInsertRowid);
+    const users = readUsers();
+    const nextId = users.reduce((max, user) => Math.max(max, Number(user.id) || 0), 0) + 1;
+    const record = {
+      id: nextId,
+      email: normalizeEmail(email),
+      passwordHash: hash,
+      role,
+      profile,
+      saved: [],
+      applied: [],
+      createdAt: new Date().toISOString(),
+    };
+    users.push(record);
+    writeUsers(users);
+    return new User(record);
   }
 
   /** Verify credentials. Returns User on success, null on failure. */
   static async authenticate(email, password) {
-    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    if (!row) return null;
-    const ok = await bcrypt.compare(password, row.password_hash);
-    return ok ? new User(row) : null;
+    const record = readUsers().find((user) => normalizeEmail(user.email) === normalizeEmail(email));
+    if (!record) return null;
+    const ok = await bcrypt.compare(password, record.passwordHash);
+    return ok ? new User(record) : null;
   }
 
   // --- Profile & Saved/Applied updates --------------------------------------
 
   static updateProfile(id, profile) {
-    db.prepare('UPDATE users SET profile = ? WHERE id = ?')
-      .run(JSON.stringify(profile), id);
+    const users = readUsers();
+    const record = users.find((user) => Number(user.id) === Number(id));
+    if (!record) return null;
+    record.profile = profile;
+    writeUsers(users);
     return User.findById(id);
   }
 
   static updateSaved(userId, savedArray) {
     const cleanArray = Array.from(new Set(savedArray.map(Number))).filter(Boolean);
-    db.prepare('UPDATE users SET saved = ? WHERE id = ?')
-      .run(JSON.stringify(cleanArray), userId);
+    const users = readUsers();
+    const record = users.find((user) => Number(user.id) === Number(userId));
+    if (!record) return null;
+    record.saved = cleanArray;
+    writeUsers(users);
     return User.findById(userId);
   }
 
@@ -127,8 +182,11 @@ class User {
 
   static updateApplied(userId, appliedArray) {
     const cleanArray = Array.from(new Set(appliedArray.map(Number))).filter(Boolean);
-    db.prepare('UPDATE users SET applied = ? WHERE id = ?')
-      .run(JSON.stringify(cleanArray), userId);
+    const users = readUsers();
+    const record = users.find((user) => Number(user.id) === Number(userId));
+    if (!record) return null;
+    record.applied = cleanArray;
+    writeUsers(users);
     return User.findById(userId);
   }
 
