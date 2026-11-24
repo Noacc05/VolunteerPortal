@@ -134,4 +134,26 @@ const backfillApplications = db.transaction(() => {
 });
 backfillApplications();
 
+// The Feeza merge moved accounts into users.json while opportunities and
+// applications remained in SQLite. Return to one store and intentionally
+// discard those split-store accounts. This runs once; future signups persist
+// normally in SQLite. Deleting old users also removes their application rows
+// through the users foreign key, while leaving opportunities in place.
+db.exec(`CREATE TABLE IF NOT EXISTS app_migrations (
+  name TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+)`);
+const resetSplitAccountStore = db.transaction(() => {
+  const done = db.prepare('SELECT 1 FROM app_migrations WHERE name = ?').get('reset_split_account_store');
+  if (done) return false;
+  db.prepare("DELETE FROM users WHERE LOWER(email) != 'admin@uwguelph.org'").run();
+  db.prepare('INSERT INTO app_migrations (name) VALUES (?)').run('reset_split_account_store');
+  return true;
+});
+const resetAccounts = resetSplitAccountStore();
+if (resetAccounts) {
+  const usersFile = path.join(dataDir, 'users.json');
+  if (fs.existsSync(usersFile)) fs.unlinkSync(usersFile);
+}
+
 module.exports = db;

@@ -58,6 +58,10 @@ class Application {
       .run(volunteerId, opportunityId).changes > 0;
   }
 
+  static deleteForVolunteer(volunteerId) {
+    return db.prepare('DELETE FROM applications WHERE volunteer_id = ?').run(volunteerId).changes;
+  }
+
   static toJSON(row) {
     return {
       id: row.id,

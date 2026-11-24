@@ -58,6 +58,32 @@ function showFormError(id, message) {
   if (el) { el.textContent = message; el.hidden = false; }
 }
 
+let changeRefreshTimer;
+const changeStream = new EventSource('/api/changes');
+changeStream.addEventListener('data-change', () => {
+  clearTimeout(changeRefreshTimer);
+  changeRefreshTimer = setTimeout(async () => {
+    try {
+      const [opportunities, organizations] = await Promise.all([
+        api.getOpportunities(),
+        api.getOrganizations(),
+      ]);
+      setOpportunities(opportunities);
+      state.organizations = organizations;
+      if (state.role === 'admin') {
+        await loadAdmin();
+      } else {
+        render();
+        if (state.role === 'organization') {
+          loadOrganizationApplications().catch((err) => console.error('Application refresh error:', err));
+        }
+      }
+    } catch (err) {
+      console.error('Live data refresh error:', err);
+    }
+  }, 120);
+});
+
 async function loadAdmin() {
   const [users, opportunities] = await Promise.all([api.getAdminUsers(), api.getAdminOpportunities()]);
   state.adminUsers = users;

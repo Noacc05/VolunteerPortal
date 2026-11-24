@@ -12,6 +12,7 @@ const opportunityRoutes = require('./routes/opportunities');
 const adminRoutes = require('./routes/admin');
 const applicationRoutes = require('./routes/applications');
 const organizationRoutes = require('./routes/organizations');
+const changeFeed = require('./changeFeed');
 
 // Initialize database (creates tables & runs migrations on first run)
 require('./db');
@@ -37,6 +38,7 @@ app.use(
 );
 
 // ---- Routes ----------------------------------------------------------------
+app.get('/api/changes', changeFeed.connect);
 app.use('/api/auth', authRoutes);
 app.use('/api/opportunities', opportunityRoutes);
 app.use('/api/admin', adminRoutes);

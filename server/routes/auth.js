@@ -4,6 +4,7 @@
 
 const express = require('express');
 const User = require('../models/User');
+const { publishChange } = require('../changeFeed');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -29,6 +30,7 @@ router.post('/signup', async (req, res) => {
     }
 
     const user = await User.create({ email, password, role, profile });
+    if (role === 'organization') publishChange();
     req.session.userId = user.id;
     res.status(201).json(user.toJSON());
   } catch (err) {
@@ -89,6 +91,7 @@ router.put('/me', requireAuth, async (req, res) => {
 
     if (profile && typeof profile === 'object') {
       user = User.updateProfile(req.session.userId, profile);
+      if (user.role === 'organization') publishChange();
     }
     if (password || confirmPassword) {
       if (!password || password.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters' });

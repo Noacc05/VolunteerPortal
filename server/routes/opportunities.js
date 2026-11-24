@@ -6,6 +6,7 @@ const express = require('express');
 const Opportunity = require('../models/Opportunity');
 const User = require('../models/User');
 const Application = require('../models/Application');
+const { publishChange } = require('../changeFeed');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -109,6 +110,7 @@ router.post('/', requireAuth, (req, res) => {
       createdBy: req.session.userId,
     });
 
+    publishChange();
     res.status(201).json(created.toJSON());
   } catch (err) {
     console.error('Create opportunity error:', err);
@@ -128,6 +130,7 @@ router.put('/:id', requireAuth, (req, res) => {
     if (actor?.role !== 'admin' && existing.createdBy !== req.session.userId) return res.status(403).json({ error: 'You cannot edit this opportunity' });
 
     const updated = Opportunity.update(id, req.body);
+    publishChange();
     res.json(updated.toJSON());
   } catch (err) {
     console.error('Update opportunity error:', err);
@@ -147,6 +150,7 @@ router.delete('/:id', requireAuth, (req, res) => {
     if (actor?.role !== 'admin' && existing.createdBy !== req.session.userId) return res.status(403).json({ error: 'You cannot delete this opportunity' });
 
     Opportunity.delete(id);
+    publishChange();
     res.json({ message: 'Opportunity deleted', id });
   } catch (err) {
     console.error('Delete opportunity error:', err);

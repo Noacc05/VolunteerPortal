@@ -199,6 +199,16 @@ class Opportunity {
     const info = stmt.run(id);
     return info.changes > 0;
   }
+
+  static deleteForOrganization(userId, organizationName) {
+    if (organizationName) {
+      return db.prepare(`
+        DELETE FROM opportunities
+        WHERE created_by = ? OR LOWER(organization) = LOWER(?)
+      `).run(userId, organizationName).changes;
+    }
+    return db.prepare('DELETE FROM opportunities WHERE created_by = ?').run(userId).changes;
+  }
 }
 
 module.exports = Opportunity;
